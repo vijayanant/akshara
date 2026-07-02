@@ -331,22 +331,8 @@ impl<'a, S: GraphStore + ?Sized> IdentityGraph<'a, S> {
             return Ok(());
         }
 
-        // TIER B: Shadow Identity Verification (Privacy-Preserving)
-        // If not found directly, we must check if this is a shadow of ANY authorized key.
-        // This is an O(N) check of authorized keys, but N (devices) is typically < 10.
-        let authorized_keys = self
-            .list_authorized_executives(&graph_id, devices_root)
-            .await?;
-
-        for exec_pub in authorized_keys {
-            if self.is_valid_shadow(signer, &exec_pub, &graph_id) {
-                debug!("Signer authority verified via Shadow Identity Ritual");
-                return Ok(());
-            }
-        }
-
         Err(AksharaError::Integrity(IntegrityError::UnauthorizedSigner(
-            "Signer not found in authorized credentials or shadow list".to_string(),
+            "Signer not found in authorized credentials".to_string(),
         )))
     }
 
@@ -367,29 +353,7 @@ impl<'a, S: GraphStore + ?Sized> IdentityGraph<'a, S> {
         Ok(())
     }
 
-    fn is_valid_shadow(
-        &self,
-        shadow: &SigningPublicKey,
-        master: &SigningPublicKey,
-        graph_id: &GraphId,
-    ) -> bool {
-        use hmac::{Hmac, Mac};
-        use sha2::Sha256;
-
-        // Ritual: Shadow = HMAC-SHA256(MasterKey, "akshara.v1.shadow_identity" + GraphId)
-        let mut hmac = match Hmac::<Sha256>::new_from_slice(master.as_bytes()) {
-            Ok(h) => h,
-            Err(_) => return false,
-        };
-
-        hmac.update(b"akshara.v1.shadow_identity");
-        hmac.update(graph_id.as_bytes());
-        let result = hmac.finalize().into_bytes();
-
-        // The resulting 32 bytes are the public key bytes of the Shadow Identity
-        shadow.as_bytes() == &result[..32]
-    }
-
+    #[allow(dead_code)]
     async fn list_authorized_executives(
         &self,
         graph_id: &GraphId,
