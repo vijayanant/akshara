@@ -163,9 +163,9 @@ impl Block {
         // We use a deterministic nonce derived from (Key + Plaintext).
         // This ensures that identical content in the same graph results in the same CID,
         // enabling massive storage and sync savings (Pillar 2: Permanence).
-        let nonce = Self::derive_nonce(key, &plaintext)?;
-
         let ad = Self::compute_ad(&graph_id, &signer.public_key(), &block_type, &parents);
+        let nonce = Self::derive_nonce(key, &plaintext, &ad)?;
+
         let content = BlockContent::encrypt(&plaintext, key, nonce, &ad)?;
 
         Ok(Self::create(content, block_type, parents, signer))
@@ -181,14 +181,14 @@ impl Block {
         let plaintext = crate::base::encoding::to_canonical_bytes(&index)?;
 
         // Deterministic Nonce for Index deduplication
-        let nonce = Self::derive_nonce(key, &plaintext)?;
-
         let ad = Self::compute_ad(
             &graph_id,
             &signer.public_key(),
             &BlockType::AksharaIndexV1,
             &parents,
         );
+
+        let nonce = Self::derive_nonce(key, &plaintext, &ad)?;
 
         let content = BlockContent::encrypt(&plaintext, key, nonce, &ad)?;
 
@@ -200,10 +200,11 @@ impl Block {
         ))
     }
 
-    fn derive_nonce(key: &GraphKey, plaintext: &[u8]) -> Result<[u8; 24], AksharaError> {
+    fn derive_nonce(key: &GraphKey, plaintext: &[u8], ad: &[u8]) -> Result<[u8; 24], AksharaError> {
         let mut hmac = Hmac::<Sha256>::new_from_slice(key.as_bytes())
             .map_err(|e| AksharaError::InternalError(format!("HMAC init failed: {}", e)))?;
         hmac.update(plaintext);
+        hmac.update(ad);
         let hmac_result = hmac.finalize().into_bytes();
         let mut nonce = [0u8; 24];
         nonce.copy_from_slice(&hmac_result[..24]);
@@ -216,7 +217,8 @@ impl Block {
         parents: Vec<BlockId>,
         signer: &impl AksharaSigner,
     ) -> Self {
-        let id = Self::compute_id(&content, &block_type, &parents);
+        let author = signer.public_key();
+        let id = Self::compute_id(&content, &block_type, &parents, &author);
         let signature = signer.sign(id.as_ref());
 
         info!(block_id = ?id, block_type = %block_type, "Block created");
@@ -224,7 +226,7 @@ impl Block {
 
         Block {
             id,
-            author: signer.public_key(),
+            author,
             signature,
             content,
             block_type,
@@ -285,7 +287,7 @@ impl Block {
         let span = span!(Level::DEBUG, "block_verify_integrity", block_id = ?self.id);
         let _enter = span.enter();
 
-        let calculated_id = Self::compute_id(&self.content, &self.block_type, &self.parents);
+        let calculated_id = Self::compute_id(&self.content, &self.block_type, &self.parents, &self.author);
         if self.id != calculated_id {
             return Err(AksharaError::Integrity(IntegrityError::BlockIdMismatch(
                 self.id,
@@ -323,12 +325,14 @@ impl Block {
         content: &BlockContent,
         block_type: &BlockType,
         parents: &[BlockId],
+        author: &SigningPublicKey,
     ) -> BlockId {
         let mut hasher = Sha256::new();
         hasher.update(b"AKSHARA_V1_BLOCK");
         hasher.update(content.as_bytes());
         hasher.update(content.nonce());
         hasher.update(block_type.as_str().as_bytes());
+        hasher.update(author.as_bytes());
 
         for parent in parents {
             hasher.update(parent.as_ref());
