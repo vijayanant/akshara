@@ -596,26 +596,37 @@ impl SecretIdentity {
         graph_id: &GraphId,
         graph_key: Option<&GraphKey>,
     ) -> Result<(SigningPublicKey, Signature), AksharaError> {
-        let shadow = self.derive_shadow_identity(graph_id)?;
-        let shadow_pub = shadow.public().signing_key().clone();
-
-        // 1. If a GraphKey is provided, attach a Shadow Certificate
         if let Some(key) = graph_key {
+            let shadow = self.derive_shadow_identity(graph_id)?;
+            let shadow_pub = shadow.public().signing_key().clone();
+
             let mut rng = rand::rngs::OsRng;
             let cert = self.create_shadow_certificate(&shadow_pub, graph_id, key, &mut rng)?;
             header.authority_proof = Some(cert);
+
+            // Update header with the signer's path hash
+            let mut path_hasher = sha2::Sha256::new();
+            path_hasher.update(shadow.derivation_path().as_bytes());
+            header.signer_path_hash = path_hasher.finalize().into();
+
+            // Compute the Header ID and sign it
+            let header_id = crate::graph::Manifest::compute_header_id(header, &shadow_pub);
+            let signature = shadow.sign(header_id.as_ref());
+
+            Ok((shadow_pub, signature))
+        } else {
+            // Identity Graph: sign with the executive key directly (no shadow key or certificate required)
+            let signer_pub = self.public.signing_key().clone();
+
+            let mut path_hasher = sha2::Sha256::new();
+            path_hasher.update(self.derivation_path().as_bytes());
+            header.signer_path_hash = path_hasher.finalize().into();
+
+            let header_id = crate::graph::Manifest::compute_header_id(header, &signer_pub);
+            let signature = self.sign(header_id.as_ref());
+
+            Ok((signer_pub, signature))
         }
-
-        // 2. Update header with the signer's path hash
-        let mut path_hasher = sha2::Sha256::new();
-        path_hasher.update(shadow.derivation_path().as_bytes());
-        header.signer_path_hash = path_hasher.finalize().into();
-
-        // 3. Compute the Header ID and sign it
-        let header_id = crate::graph::Manifest::compute_header_id(header, &shadow_pub);
-        let signature = shadow.sign(header_id.as_ref());
-
-        Ok((shadow_pub, signature))
     }
 
     /// Derives the Identity ID from this identity's key.
