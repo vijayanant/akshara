@@ -462,3 +462,44 @@ fn test_block_type_serde() {
     let mal_deser: Result<BlockType, _> = crate::base::encoding::from_canonical_bytes(&mal_bytes);
     assert!(mal_deser.is_err());
 }
+
+#[test]
+fn block_nonce_derivation_incorporates_associated_data() {
+    let identity = create_identity();
+    let key = create_dummy_key();
+    let gid = crate::GraphId::new();
+    let plaintext = b"Identical Payload".to_vec();
+
+    // Block A: No parents, Data Type
+    let block_a = Block::new(
+        gid,
+        plaintext.clone(),
+        BlockType::AksharaDataV1,
+        vec![],
+        &key,
+        &identity,
+    )
+    .unwrap();
+
+    // Block B: With a parent (different parents list -> different AD)
+    let parent_id = BlockId::from_sha256(&[1u8; 32]);
+    let block_b = Block::new(
+        gid,
+        plaintext,
+        BlockType::AksharaDataV1,
+        vec![parent_id],
+        &key,
+        &identity,
+    )
+    .unwrap();
+
+    // CRITICAL SECURITY INVARIANT:
+    // Even if plaintext and keys are identical, different structural Associated Data (AD)
+    // must result in different derived nonces, producing distinct ciphertexts.
+    // This prevents AEAD key-nonce reuse across different structural contexts.
+    assert_ne!(
+        block_a.content().as_bytes(),
+        block_b.content().as_bytes(),
+        "Ciphertexts must be distinct due to different nonces derived from Associated Data"
+    );
+}
