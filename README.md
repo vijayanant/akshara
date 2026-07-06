@@ -18,7 +18,7 @@ Whether it is a cloud giant, a SaaS startup, or a self-hosted server—whoever h
 
 **Akshara sidesteps the landlord entirely.** 
 
-We decompose your documents into cryptographically secure blocks, encrypt them with keys kept on your device, and sign every modification. When data leaves your device, it is already ciphertext. The hosting provider (Relay) is blind—it cannot read your contents, trace your identity, or leak information it never possessed.
+We decompose your application data/documents into cryptographically secure blocks, encrypt them with keys kept on your device, and sign every modification. When data leaves your device, it is already ciphertext. The hosting provider (Relay) is blind—it cannot read your contents, trace your identity, or leak information it never possessed.
 
 ---
 
@@ -34,9 +34,9 @@ Akshara is engineered around six key design decisions that set it apart from sta
 * **The Concept:** Akshara derives graph-isolated signing keys from your master seed for every separate workspace.
 * **Why it matters:** In traditional systems, signing multiple files with a single master key allows observers to link your identity across different projects. With Shadow Identities, your signatures on Project A cannot be cryptographically correlated with your signatures on Project B.
 
-### ⚡ 3. Lazy Syncing & Deferred Decryption
-* **The Concept:** Sync engines exchange only lightweight Merkle indexes and manifest timelines.
-* **Why it matters:** You can sync a 100GB corporate workspace on a mobile phone in seconds. The sync layer does not download heavy payloads (like PDFs, images, or files) until they are explicitly resolved and read by the application.
+### ⚡ 3. Range-Limited Syncing & Deferred Decryption
+* **The Concept:** The sync engine exchanges only lightweight Merkle Index roots and Manifest timelines (SyncMode::Fast).
+* **Why it matters:** It minimizes network overhead during initial sync. The sync layer does not download or decrypt heavy block payloads (like files or large sub-graphs) until they are explicitly read by the client application.
 
 ### 📬 4. On-the-Fly Pre-Key Derivation
 * **The Concept:** One-time-use handshake keys for offline collaboration are derived deterministically from your seed when a message arrives.
