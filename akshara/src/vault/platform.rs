@@ -119,9 +119,9 @@ impl Vault for PlatformVault {
     }
 
     async fn get_identity_lakshana(&self) -> Result<Lakshana> {
-        let branch0_bytes = self.load_branch(paths::BRANCH_LEGISLATOR)?;
-        let branch0 = SecretIdentity::from_bytes(&branch0_bytes).map_err(Error::Protocol)?;
-        branch0.derive_identity_lakshana().map_err(Error::Protocol)
+        let branch5_bytes = self.load_branch(paths::BRANCH_DISCOVERY)?;
+        let branch5 = SecretIdentity::from_bytes(&branch5_bytes).map_err(Error::Protocol)?;
+        branch5.derive_identity_lakshana().map_err(Error::Protocol)
     }
 
     async fn list_resources(

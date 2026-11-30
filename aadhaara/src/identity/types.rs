@@ -175,7 +175,7 @@ impl MasterIdentity {
     pub fn derive_keyring_secret(&self, version: u32) -> Result<GraphKey, AksharaError> {
         let path = crate::identity::paths::format_keyring_path(version);
         let signing_key = derivation::derive_slip0010_key(&self.seed, &path)?;
-        Ok(GraphKey::new(*signing_key.verifying_key().as_bytes()))
+        Ok(GraphKey::new(signing_key.to_bytes()))
     }
 
     /// Derives an isolated, anonymous Discovery ID (Lakshana) for a specific graph.
@@ -398,12 +398,17 @@ impl SecretIdentity {
         signing_bytes.copy_from_slice(&bytes[0..32]);
         encryption_bytes.copy_from_slice(&bytes[32..64]);
 
+        let signing_pub = SigningKey::from_bytes(&signing_bytes)
+            .verifying_key()
+            .to_bytes();
+        let encryption_pub = *XPublicKey::from(&StaticSecret::from(encryption_bytes)).as_bytes();
+
         Ok(Self {
             signing_key: SigningSecretKey::new(signing_bytes),
             encryption_key: EncryptionSecretKey::new(encryption_bytes),
             public: Identity {
-                signing_key: SigningPublicKey::new(signing_bytes),
-                encryption_key: EncryptionPublicKey::new(encryption_bytes),
+                signing_key: SigningPublicKey::new(signing_pub),
+                encryption_key: EncryptionPublicKey::new(encryption_pub),
             },
             derivation_path: "m/44'/999'/0'/0'/branch".to_string(),
         })
@@ -449,7 +454,7 @@ impl SecretIdentity {
     }
 
     pub fn derive_keyring_secret_key(&self) -> GraphKey {
-        GraphKey::new(*self.public().signing_key().as_bytes())
+        GraphKey::new(*self.signing_key.as_bytes())
     }
 
     pub fn signing_key(&self) -> &SigningSecretKey {
@@ -550,9 +555,9 @@ impl SecretIdentity {
     /// This method is for use by an authorized device (Tier 3) that does not
     /// possess the Master Seed but has its own derived Branch 5 key.
     pub fn derive_discovery_id(&self, graph_id: &GraphId) -> Result<Lakshana, AksharaError> {
-        // AKSHARA RITUAL: For a device, we use its own signing key as the HMAC salt
-        // This isolates discovery to the specific device-graph pair.
-        let mut hmac = Hmac::<sha2::Sha256>::new_from_slice(self.public.signing_key().as_bytes())
+        // AKSHARA RITUAL: For a device, we use its own secret signing key as the HMAC key
+        // to isolate discovery to the specific device-graph pair.
+        let mut hmac = Hmac::<sha2::Sha256>::new_from_slice(self.signing_key.as_bytes())
             .map_err(|e| {
             AksharaError::InternalError(format!("HMAC initialization failed: {}", e))
         })?;
@@ -569,7 +574,7 @@ impl SecretIdentity {
 
     /// Derives the root Identity Lakshana from this identity's key.
     pub fn derive_identity_lakshana(&self) -> Result<Lakshana, AksharaError> {
-        let mut hmac = Hmac::<sha2::Sha256>::new_from_slice(self.public.signing_key().as_bytes())
+        let mut hmac = Hmac::<sha2::Sha256>::new_from_slice(self.signing_key.as_bytes())
             .map_err(|e| {
             AksharaError::InternalError(format!("HMAC initialization failed: {}", e))
         })?;

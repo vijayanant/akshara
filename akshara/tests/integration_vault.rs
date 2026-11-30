@@ -147,3 +147,55 @@ async fn vault_sign_large_data() {
     let signature = vault.sign(&graph_id, &data).await.unwrap();
     assert_eq!(signature.as_bytes().len(), 64);
 }
+
+#[tokio::test]
+async fn vault_ephemeral_vs_branch_roundtrip_parity() {
+    use akshara_aadhaara::SecretIdentity;
+
+    let mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art";
+
+    let ephemeral = EphemeralVault::default();
+    ephemeral.initialize(Some(mnemonic.to_string())).await.unwrap();
+
+    // Simulate PlatformVault's exact storage/load path: derive_branch_from_mnemonic -> to_bytes -> from_bytes
+    let branch2 = SecretIdentity::from_bytes(
+        &SecretIdentity::derive_branch_from_mnemonic(mnemonic, "", 2)
+            .unwrap()
+            .to_bytes(),
+    )
+    .unwrap();
+    let branch4 = SecretIdentity::from_bytes(
+        &SecretIdentity::derive_branch_from_mnemonic(mnemonic, "", 4)
+            .unwrap()
+            .to_bytes(),
+    )
+    .unwrap();
+    let branch5 = SecretIdentity::from_bytes(
+        &SecretIdentity::derive_branch_from_mnemonic(mnemonic, "", 5)
+            .unwrap()
+            .to_bytes(),
+    )
+    .unwrap();
+
+    let gid = GraphId::new();
+
+    assert_eq!(
+        ephemeral.derive_graph_key(&gid).await.unwrap().as_bytes(),
+        branch2.derive_graph_key(&gid).unwrap().as_bytes()
+    );
+    assert_eq!(
+        ephemeral.derive_keyring_secret(0).await.unwrap().as_bytes(),
+        branch4.derive_keyring_secret_key().as_bytes(),
+        "EphemeralVault and PlatformVault branch-4 KeyringSecret must match"
+    );
+    assert_eq!(
+        ephemeral.derive_discovery_id(&gid).await.unwrap(),
+        branch5.derive_discovery_id(&gid).unwrap(),
+        "EphemeralVault and PlatformVault branch-5 Lakshana must match"
+    );
+    assert_eq!(
+        ephemeral.get_identity_lakshana().await.unwrap(),
+        branch5.derive_identity_lakshana().unwrap(),
+        "EphemeralVault and PlatformVault identity_lakshana must match"
+    );
+}

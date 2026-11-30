@@ -437,3 +437,94 @@ fn test_shadow_identity_rituals() {
 
     assert_ne!(shadow.public_key().as_bytes(), &forged[..32]);
 }
+
+#[test]
+fn test_from_bytes_derives_distinct_public_keys() {
+    let master = crate::identity::types::MasterIdentity::from_mnemonic(MNEMONIC_1, "").unwrap();
+    let original = master.derive_child("m/44'/999'/0'/1'/0'", None).unwrap();
+    let raw_bytes = original.to_bytes();
+
+    let restored = SecretIdentity::from_bytes(&raw_bytes).unwrap();
+
+    // Public keys must match the original derived public keys, NEVER the raw secret bytes.
+    assert_ne!(
+        restored.public().signing_key().as_bytes(),
+        &raw_bytes[0..32],
+        "from_bytes must not expose secret signing bytes as public key"
+    );
+    assert_ne!(
+        restored.public().encryption_key().as_bytes(),
+        &raw_bytes[32..64],
+        "from_bytes must not expose secret encryption bytes as public key"
+    );
+    assert_eq!(
+        restored.public().signing_key().as_bytes(),
+        original.public().signing_key().as_bytes()
+    );
+    assert_eq!(
+        restored.public().encryption_key().as_bytes(),
+        original.public().encryption_key().as_bytes()
+    );
+}
+
+#[test]
+fn test_keyring_secret_not_public_and_matches_branch_4() {
+    let master = crate::identity::types::MasterIdentity::from_mnemonic(MNEMONIC_1, "").unwrap();
+    let branch4 = master.derive_child("m/44'/999'/0'/4'/0'", None).unwrap();
+
+    let master_keyring = master.derive_keyring_secret(0).unwrap();
+    let branch4_keyring = branch4.derive_keyring_secret_key();
+
+    // 1. KeyringSecret must NEVER equal Branch 4's public verifying key.
+    assert_ne!(
+        master_keyring.as_bytes(),
+        branch4.public().signing_key().as_bytes(),
+        "MasterIdentity::derive_keyring_secret must not return the public verifying key"
+    );
+    assert_ne!(
+        branch4_keyring.as_bytes(),
+        branch4.public().signing_key().as_bytes(),
+        "SecretIdentity::derive_keyring_secret_key must not return the public verifying key"
+    );
+
+    // 2. Both derivation paths must produce the exact same symmetric secret.
+    assert_eq!(
+        master_keyring.as_bytes(),
+        branch4_keyring.as_bytes(),
+        "MasterIdentity and Branch-4 SecretIdentity must derive identical KeyringSecret"
+    );
+}
+
+#[test]
+fn test_discovery_id_unforgeable_and_matches_master() {
+    use hmac::{Hmac, Mac};
+
+    let master = crate::identity::types::MasterIdentity::from_mnemonic(MNEMONIC_1, "").unwrap();
+    let branch5 = master.derive_child("m/44'/999'/0'/5'/0'", None).unwrap();
+    let gid = GraphId::new();
+
+    // 1. MasterIdentity and Branch-5 SecretIdentity must produce identical Lakshanas.
+    assert_eq!(
+        master.derive_discovery_id(&gid).unwrap(),
+        branch5.derive_discovery_id(&gid).unwrap(),
+        "Branch-5 SecretIdentity::derive_discovery_id must match MasterIdentity"
+    );
+    assert_eq!(
+        master.derive_identity_lakshana().unwrap(),
+        branch5.derive_identity_lakshana().unwrap(),
+        "Branch-5 SecretIdentity::derive_identity_lakshana must match MasterIdentity"
+    );
+
+    // 2. Unforgeability: an observer knowing Branch 5's public key must NOT be able to compute Lakshanas.
+    let mut forged_hmac =
+        Hmac::<sha2::Sha256>::new_from_slice(branch5.public().signing_key().as_bytes()).unwrap();
+    forged_hmac.update(b"akshara.v1.discovery");
+    forged_hmac.update(gid.as_bytes());
+    let forged = forged_hmac.finalize().into_bytes();
+
+    assert_ne!(
+        branch5.derive_discovery_id(&gid).unwrap().as_bytes(),
+        &forged[..32],
+        "Lakshana must not be computable from public key alone"
+    );
+}

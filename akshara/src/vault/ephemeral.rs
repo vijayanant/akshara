@@ -60,8 +60,17 @@ impl Vault for EphemeralVault {
     }
 
     async fn derive_graph_key(&self, graph_id: &GraphId) -> Result<GraphKey> {
-        let identity = self.get_identity(None).await?;
-        identity.derive_graph_key(graph_id).map_err(Error::Protocol)
+        let stored = self.mnemonic.lock().await;
+        let mnemonic = stored.as_ref().ok_or_else(|| {
+            Error::Vault(VaultError::KeyNotFound("Vault not initialized".to_string()))
+        })?;
+        let branch2 = SecretIdentity::derive_branch_from_mnemonic(
+            mnemonic,
+            self.passphrase(),
+            2, // BRANCH_SECRET
+        )
+        .map_err(Error::Protocol)?;
+        branch2.derive_graph_key(graph_id).map_err(Error::Protocol)
     }
 
     async fn derive_discovery_id(&self, graph_id: &GraphId) -> Result<Lakshana> {
