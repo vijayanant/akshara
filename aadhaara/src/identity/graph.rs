@@ -233,27 +233,37 @@ impl<'a, S: GraphStore + ?Sized> IdentityGraph<'a, S> {
         self.check_not_revoked_at(signer, anchor).await?;
 
         // 3. LATEST STATE PROTECTION: Prevent "Ghost Branches" by checking the latest known state.
-        // If a revocation exists at the frontier, this manifest is rejected regardless of its local anchor.
-        let mut latest_to_check = None;
-        if let Some(latest) = latest_identity.filter(|&l| l != anchor)
-            && let Ok(Some(anchor_manifest)) = self.store.get_manifest(anchor).await
-            && let Ok(Some(latest_manifest)) = self.store.get_manifest(latest).await
-            && anchor_manifest.graph_id() == latest_manifest.graph_id()
-        {
-            latest_to_check = Some(latest);
+        // If a revocation exists at the frontier (including collaborator Identity Graph heads in store),
+        // this manifest is rejected regardless of its local anchor.
+        let mut frontier_heads: Vec<ManifestId> = Vec::new();
+        if let Ok(Some(anchor_manifest)) = self.store.get_manifest(anchor).await {
+            let anchor_graph_id = anchor_manifest.graph_id();
+            if let Some(latest) = latest_identity.filter(|&l| l != anchor)
+                && let Ok(Some(latest_manifest)) = self.store.get_manifest(latest).await
+                && latest_manifest.graph_id() == anchor_graph_id
+            {
+                frontier_heads.push(*latest);
+            }
+            if let Ok(store_heads) = self.store.get_heads(&anchor_graph_id).await {
+                for head in store_heads {
+                    if head != *anchor && !frontier_heads.contains(&head) {
+                        frontier_heads.push(head);
+                    }
+                }
+            }
         }
 
-        if let Some(latest) = latest_to_check {
-            match self.check_authorization_at(signer, latest).await {
+        for frontier in &frontier_heads {
+            match self.check_authorization_at(signer, frontier).await {
                 Ok(_) => { /* Still valid at credential path; verify no revocation tombstone */ }
                 Err(AksharaError::Integrity(IntegrityError::UnauthorizedSigner(msg))) => {
                     return Err(AksharaError::Integrity(IntegrityError::UnauthorizedSigner(
-                        format!("Signer is revoked in the latest state {}: {}", latest, msg),
+                        format!("Signer is revoked in the latest state {}: {}", frontier, msg),
                     )));
                 }
                 Err(e) => return Err(e),
             }
-            self.check_not_revoked_at(signer, latest).await?;
+            self.check_not_revoked_at(signer, frontier).await?;
         }
 
         debug!("Signer authority verified via frontier-aware walk");

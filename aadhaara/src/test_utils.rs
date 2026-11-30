@@ -111,10 +111,11 @@ impl TestFactory {
     pub async fn create_identity_anchor(&self) -> ManifestId {
         use crate::identity::graph::IDENTITY_GRAPH_KEY;
 
+        let id_graph_id = GraphId::new();
         let signer_hex = self.identity.public().signing_key().to_hex();
 
         let auth_block = Block::new(
-            GraphId::new(),
+            id_graph_id,
             vec![],
             BlockType::AksharaAuthV1,
             vec![],
@@ -134,7 +135,7 @@ impl TestFactory {
 
         let root_index_id = builder
             .build(
-                self.graph_id,
+                id_graph_id,
                 self.store.as_ref(),
                 &self.identity,
                 &IDENTITY_GRAPH_KEY,
@@ -143,7 +144,7 @@ impl TestFactory {
             .unwrap();
 
         let genesis_manifest = Manifest::new(
-            self.graph_id,
+            id_graph_id,
             root_index_id,
             vec![],
             ManifestId::null(),
