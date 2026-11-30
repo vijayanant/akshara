@@ -123,12 +123,13 @@ The encrypted `content` of an index block consists of a **BTreeMap<String, Addre
 Index content MUST be encrypted with the graph's symmetric `GraphKey`:
 
 ```
-nonce = random_24_bytes()
+associated_data = Hash("AKSHARA_V1_BLOCK_AD" || graph_id || author_pubkey || "akshara.index.v1" || parents)
+nonce = HMAC-SHA256(graph_key, CBOR_encode(btree_map) || associated_data)[..24]
 ciphertext = XChaCha20-Poly1305-Encrypt(
     key = graph_key,
     nonce = nonce,
     plaintext = CBOR_encode(btree_map),
-    associated_data = graph_id
+    associated_data = associated_data
 )
 ```
 

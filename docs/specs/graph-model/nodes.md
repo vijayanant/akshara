@@ -93,8 +93,6 @@ A Block is encoded using the **Canonical DAG-CBOR** standard and consists of the
 
 **Algorithm:**
 ```
-nonce = random_24_bytes()  // Cryptographically secure RNG
-
 // Bind context via Associated Data (AD)
 associated_data = Hash(
     "AKSHARA_V1_BLOCK_AD" || 
@@ -103,6 +101,9 @@ associated_data = Hash(
     block_type || 
     parents
 )
+
+// Deterministic 24-byte nonce for content-addressed deduplication
+nonce = HMAC-SHA256(graph_key, plaintext || associated_data)[..24]
 
 ciphertext, tag = XChaCha20-Poly1305-Encrypt(
     key = graph_key,
@@ -184,8 +185,8 @@ To prevent stack exhaustion and DoS attacks during traversal:
 Input:  plaintext, graph_key, graph_id, block_type, parent_ids, author_signer
 Output: Block (with CID and signature)
 
-1. nonce = random_24_bytes()
-2. associated_data = Hash("AKSHARA_V1_BLOCK_AD" || graph_id || author_signer.public_key() || block_type || parent_ids)
+1. associated_data = Hash("AKSHARA_V1_BLOCK_AD" || graph_id || author_signer.public_key() || block_type || parent_ids)
+2. nonce = HMAC-SHA256(graph_key, plaintext || associated_data)[..24]
 3. content = XChaCha20-Poly1305-Encrypt(plaintext, graph_key, nonce, associated_data)
 4. block = {
        content: content,

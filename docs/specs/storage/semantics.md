@@ -27,8 +27,8 @@ When `put_manifest(M)` is called, the store MUST perform the following atomic tr
 ### 2.2 Convergence Integrity
 To prevent "Head Explosion" (where a malicious actor pushes many unrelated manifests to one graph), implementations MUST enforce a limit on the number of concurrent heads allowed per `graph_id`.
 
-*   **MAX_HEADS:** 50
-*   **Enforcement:** Any manifest that would cause the number of concurrent heads to exceed 50 MUST be rejected until a merge manifest is produced. This protects the `Reconciler` from CPU and memory exhaustion during graph traversal.
+*   **MAX_HEADS (Local Store):** 50 *(protocol-level wire `Reconciler` caps at 1024; see `synchronization/reconciliation.md`)*
+*   **Enforcement:** Any manifest that would cause the number of concurrent heads in the local store to exceed 50 MUST be rejected atomically before mutating state until a merge manifest is produced. This protects the `Reconciler` from CPU and memory exhaustion during graph traversal.
 
 ## 3. Resource Discovery (Blind Handshakes)
 Resource discovery is the mechanism by which one identity shares access with another without a centralized registry.

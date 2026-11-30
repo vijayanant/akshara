@@ -198,7 +198,7 @@ Output: lockbox_uploaded (bool), error (optional)
    handshake_key = HKDF-SHA256(shared_secret, salt="akshara.v1.lockbox")
 
 // Step 5: Create lockbox
-5. nonce = random_12_bytes(rng)
+5. nonce = random_24_bytes(rng)
    plaintext = CBOR_encode({graph_id, graph_key, iteration: 0})
    ciphertext, tag = XChaCha20-Poly1305_Encrypt(
        handshake_key, nonce, plaintext,

@@ -198,15 +198,15 @@ Portions MUST be streamed **heads first** (parents after children):
 
 ```
 Correct Order:
-  Manifest C (head) → Manifest B → Manifest A (genesis)
-  (Receiver can verify C's parent reference before C arrives)
+  Manifest C (head) → Manifest B → Manifest A (genesis) → Blocks
+  (Receiver verifies manifest authority and metadata before ingesting referenced data blocks)
 
 Wrong Order:
-  Manifest A → Manifest B → Manifest C
-  (Receiver must buffer; can't verify until all arrive)
+  Blocks → Manifest A → Manifest B → Manifest C
+  (Receiver ingests unauthenticated data blocks before seeing manifest metadata)
 ```
 
-**Why:** Allows receiver to verify parent references before ingesting child.
+**Why:** Allows receiver to verify manifest authority and metadata before ingesting referenced data blocks.
 
 ---
 

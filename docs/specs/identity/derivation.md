@@ -66,7 +66,7 @@ SHADOW IDENTITY RITUAL
 
 ### 4.3 Branch 2: Secret (Symmetric Keys)
 **Path:** `m / 44' / 999' / 0' / 2' / <resource_index>' / <version_index>' /`
-This branch is used to derive 256-bit symmetric encryption keys (AES-GCM) for encrypted data blocks.
+This branch is used to derive 256-bit symmetric encryption keys (`XChaCha20-Poly1305`) for encrypted data blocks.
 *   **Resource Index:** A unique deterministic index for each graph.
 *   **Version Index:** Incremented during key rotation events to maintain forward secrecy.
 

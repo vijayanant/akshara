@@ -217,8 +217,8 @@ The Identity Graph is a Directed Acyclic Graph (DAG). In scenarios where concurr
 
 | Scenario | Resolution |
 |----------|------------|
-| **Causal fork** | Branch with **numerically lower CID** takes precedence |
-| **Concurrent authorization + revocation** | Authorization wins if it's in the lower-CID branch |
+| **Causal fork (non-revocation)** | Branch with **numerically lower CID** takes precedence |
+| **Concurrent authorization + revocation** | **Revocation always wins** under the global Frontier Rule (a key revoked on any branch is globally dead) |
 
 **Why this works:** All peers independently arrive at the same authoritative state without coordination.
 
@@ -232,9 +232,9 @@ Manifest A
          → Manifest C (CID: 0xdef...)
 
 If B.revokes(key_X) and C.authorizes(key_X):
-  - Compare CID(B) vs CID(C)
-  - Lower CID wins
-  - All peers converge on same result
+  - Frontier Rule scans all known heads (B and C)
+  - Revocation in B marks key_X globally dead regardless of CID ordering
+  - All peers converge on rejecting key_X
 ```
 
 ---

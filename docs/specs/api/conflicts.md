@@ -32,8 +32,8 @@ This is not an error. It is a natural consequence of offline-first, peer-to-peer
 
 ```rust
 pub enum ConflictPolicy {
-    /// Auto-merge: last-write-wins based on manifest timestamp.
-    /// Conflicts are silently resolved. This is the DEFAULT.
+    /// Auto-merge: deterministic tie-break based on lexicographically lower CID
+    /// (ignoring untrusted wall-clock timestamps). This is the DEFAULT.
     AutoMerge,
 
     /// Notify: conflicts are surfaced via the watch stream (see [Reactive](./reactive.md))
@@ -58,10 +58,9 @@ impl Graph {
 
 When `ConflictPolicy::AutoMerge` is active:
 1. During sync, divergent heads are detected
-2. The manifest with the **later timestamp** wins
-3. If timestamps are equal, the manifest with the **lexicographically lower CID** wins (deterministic tie-break)
-4. The losing head is preserved in the DAG but is not the active head for path resolution
-5. The conflict is logged in the `SyncReport.conflicts_detected` count
+2. The manifest with the **lexicographically lower CID** wins (deterministic tie-break, independent of untrusted wall-clock `created_at` timestamps)
+3. The losing head is preserved in the DAG but is not the active head for path resolution
+4. The conflict is logged in the `SyncReport.conflicts_detected` count
 
 This ensures **symmetric convergence** — any two SDKs performing the same merge reach the same state without communication.
 
