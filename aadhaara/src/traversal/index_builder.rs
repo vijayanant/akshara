@@ -89,7 +89,10 @@ impl IndexBuilder {
         store: &S,
         key: &GraphKey,
     ) -> Result<(), AksharaError> {
-        self.tree = self.load_node_recursive(graph_id, root, store, key).await?;
+        let mut active_path = std::collections::HashSet::new();
+        self.tree = self
+            .load_node_recursive(graph_id, root, store, key, 0, &mut active_path)
+            .await?;
         Ok(())
     }
 
@@ -99,7 +102,21 @@ impl IndexBuilder {
         block_id: &BlockId,
         store: &S,
         key: &GraphKey,
+        depth: usize,
+        active_path: &mut std::collections::HashSet<BlockId>,
     ) -> Result<BTreeMap<String, IndexNode>, AksharaError> {
+        const MAX_INDEX_DEPTH: usize = 256;
+        if depth >= MAX_INDEX_DEPTH {
+            return Err(AksharaError::Integrity(
+                crate::base::error::IntegrityError::DepthLimitExceeded(MAX_INDEX_DEPTH),
+            ));
+        }
+        if !active_path.insert(*block_id) {
+            return Err(AksharaError::Integrity(
+                crate::base::error::IntegrityError::CycleDetected(Address::from(*block_id)),
+            ));
+        }
+
         let block = store.get_block(block_id).await?.ok_or_else(|| {
             AksharaError::Store(crate::base::error::StoreError::NotFound(format!(
                 "Index block {}",
@@ -126,8 +143,15 @@ impl IndexBuilder {
                 })?;
 
                 if *child_block.block_type() == crate::graph::BlockType::AksharaIndexV1 {
-                    let sub_tree =
-                        Box::pin(self.load_node_recursive(graph_id, &child_id, store, key)).await?;
+                    let sub_tree = Box::pin(self.load_node_recursive(
+                        graph_id,
+                        &child_id,
+                        store,
+                        key,
+                        depth + 1,
+                        active_path,
+                    ))
+                    .await?;
                     virtual_map.insert(name, IndexNode::Branch(sub_tree));
                 } else {
                     virtual_map.insert(name, IndexNode::Leaf(addr));
@@ -137,6 +161,7 @@ impl IndexBuilder {
             }
         }
 
+        active_path.remove(block_id);
         Ok(virtual_map)
     }
 

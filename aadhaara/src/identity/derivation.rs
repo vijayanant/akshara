@@ -31,12 +31,18 @@ pub fn derive_slip0010_key(seed: &[u8; 64], path: &str) -> Result<SigningKey, Ak
 
     for segment in &segments[1..] {
         let index = if let Some(stripped) = segment.strip_suffix('\'') {
-            stripped.parse::<u32>().map_err(|_| {
+            let parsed = stripped.parse::<u32>().map_err(|_| {
                 AksharaError::Identity(IdentityError::DerivationFailed(format!(
                     "Invalid index segment: {}",
                     segment
                 )))
-            })? + 0x8000_0000
+            })?;
+            parsed.checked_add(0x8000_0000).ok_or_else(|| {
+                AksharaError::Identity(IdentityError::DerivationFailed(format!(
+                    "Hardened index overflow: {}",
+                    segment
+                )))
+            })?
         } else {
             // Ed25519 ONLY supports hardened derivation to prevent public-parent-to-private-child leakage.
             return Err(AksharaError::Identity(IdentityError::DerivationFailed(

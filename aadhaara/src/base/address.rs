@@ -99,6 +99,9 @@ impl FromStr for Address {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let cid =
             Cid::from_str(s).map_err(|_| AksharaError::Integrity(IntegrityError::MalformedId))?;
+        if cid.version() != cid::Version::V1 {
+            return Err(AksharaError::Integrity(IntegrityError::MalformedId));
+        }
         Ok(Self(cid))
     }
 }

@@ -47,6 +47,24 @@ impl BlockType {
     }
 }
 
+impl BlockType {
+    /// Parses a block type string without panicking on reserved `akshara.*` names.
+    pub fn try_parse(s: &str) -> Result<Self, AksharaError> {
+        match s {
+            "akshara.index.v1" | "index" => Ok(Self::AksharaIndexV1),
+            "akshara.data.v1" | "data" => Ok(Self::AksharaDataV1),
+            "akshara.auth.v1" | "auth" => Ok(Self::AksharaAuthV1),
+            "akshara.revocation.v1" | "revocation" => Ok(Self::AksharaRevocationV1),
+            "akshara.trust.v1" => Ok(Self::AksharaTrustV1),
+            "akshara.succession.v1" => Ok(Self::AksharaSuccessionV1),
+            _ if s.starts_with("akshara.") => Err(AksharaError::Integrity(
+                IntegrityError::MalformedId,
+            )),
+            _ => Ok(Self::Custom(s.to_string())),
+        }
+    }
+}
+
 impl From<&str> for BlockType {
     fn from(s: &str) -> Self {
         match s {
@@ -287,7 +305,8 @@ impl Block {
         let span = span!(Level::DEBUG, "block_verify_integrity", block_id = ?self.id);
         let _enter = span.enter();
 
-        let calculated_id = Self::compute_id(&self.content, &self.block_type, &self.parents, &self.author);
+        let calculated_id =
+            Self::compute_id(&self.content, &self.block_type, &self.parents, &self.author);
         if self.id != calculated_id {
             return Err(AksharaError::Integrity(IntegrityError::BlockIdMismatch(
                 self.id,

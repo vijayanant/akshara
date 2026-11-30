@@ -528,3 +528,30 @@ fn test_discovery_id_unforgeable_and_matches_master() {
         "Lakshana must not be computable from public key alone"
     );
 }
+
+#[test]
+fn test_slip0010_rejects_overflow_index() {
+    let master = crate::identity::types::MasterIdentity::from_mnemonic(MNEMONIC_1, "").unwrap();
+    // 2147483648 = 0x8000_0000; adding 0x8000_0000 would overflow u32
+    let res = master.derive_child("m/44'/999'/0'/0'/2147483648'", None);
+    assert!(res.is_err(), "Index >= 0x8000_0000 must return Err, not panic");
+}
+
+#[test]
+fn test_address_from_str_rejects_cidv0() {
+    use std::str::FromStr;
+    let cidv0 = "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG";
+    assert!(
+        crate::Address::from_str(cidv0).is_err(),
+        "Address::from_str must reject CIDv0"
+    );
+}
+
+#[test]
+fn test_block_type_try_parse_rejects_reserved_namespace() {
+    assert!(crate::BlockType::try_parse("akshara.unknown.v99").is_err());
+    assert_eq!(
+        crate::BlockType::try_parse("custom.app.v1").unwrap(),
+        crate::BlockType::Custom("custom.app.v1".to_string())
+    );
+}

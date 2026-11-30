@@ -12,10 +12,10 @@ pub fn generate_mnemonic() -> Result<String, AksharaError> {
 pub fn generate_mnemonic_with_rng(
     rng: &mut (impl rand::CryptoRng + rand::RngCore),
 ) -> Result<String, AksharaError> {
-    let mut entropy = [0u8; 32];
-    rng.fill_bytes(&mut entropy);
+    let mut entropy = Zeroizing::new([0u8; 32]);
+    rng.fill_bytes(entropy.as_mut());
 
-    let mnemonic = Mnemonic::from_entropy(&entropy)
+    let mnemonic = Mnemonic::from_entropy(entropy.as_ref())
         .map_err(|e| AksharaError::Identity(IdentityError::MnemonicInvalid(e.to_string())))?;
 
     Ok(mnemonic.to_string())

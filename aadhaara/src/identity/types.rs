@@ -158,7 +158,7 @@ impl MasterIdentity {
             hmac.update(b"akshara.v1.shadow_identity");
             hmac.update(gid.as_bytes());
             let result = hmac.finalize().into_bytes();
-            let mut shadow_seed = [0u8; 32];
+            let mut shadow_seed = zeroize::Zeroizing::new([0u8; 32]);
             shadow_seed.copy_from_slice(&result[..32]);
 
             // Re-derive a valid SigningKey from the secret HMAC output
@@ -485,7 +485,7 @@ impl SecretIdentity {
         hmac.update(b"akshara.v1.shadow_identity");
         hmac.update(graph_id.as_bytes());
         let result = hmac.finalize().into_bytes();
-        let mut shadow_seed = [0u8; 32];
+        let mut shadow_seed = zeroize::Zeroizing::new([0u8; 32]);
         shadow_seed.copy_from_slice(&result[..32]);
 
         let shadow_signing_key = SigningKey::from_bytes(&shadow_seed);

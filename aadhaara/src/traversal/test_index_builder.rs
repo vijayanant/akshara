@@ -162,3 +162,70 @@ async fn test_index_builder_import_and_roundtrip() {
 
     assert_eq!(root_id, new_root_id);
 }
+
+#[tokio::test]
+async fn test_index_builder_rejects_cyclic_index() {
+    use crate::base::encoding::to_canonical_bytes;
+    use crate::state::store::GraphStore;
+    use crate::test_utils::TestFactory;
+    use crate::{Block, BlockType};
+    use std::collections::BTreeMap;
+
+    let factory = TestFactory::new().await;
+
+    // Create Block A -> points to Block B, and Block B -> points back to Block A.
+    // Use Block::new for A and B by computing A's ID after B, or a self-cycle via Block::from_raw_parts.
+    let mut map_a = BTreeMap::new();
+    let placeholder = Block::new(
+        factory.graph_id,
+        to_canonical_bytes(&BTreeMap::<String, Address>::new()).unwrap(),
+        BlockType::AksharaIndexV1,
+        vec![],
+        &factory.graph_key,
+        &factory.identity,
+    )
+    .unwrap();
+    let cycle_id = placeholder.id();
+    map_a.insert("loop".to_string(), Address::from(cycle_id));
+
+    let cyclic_block = Block::new(
+        factory.graph_id,
+        to_canonical_bytes(&map_a).unwrap(),
+        BlockType::AksharaIndexV1,
+        vec![],
+        &factory.graph_key,
+        &factory.identity,
+    )
+    .unwrap();
+    // Store the self-referencing payload under cycle_id so load_node_recursive hits a cycle
+    let aliased_cyclic = Block::from_raw_parts(
+        cycle_id,
+        cyclic_block.author().clone(),
+        cyclic_block.signature().clone(),
+        cyclic_block.content().clone(),
+        BlockType::AksharaIndexV1,
+        vec![],
+    );
+    factory.store.put_block(&aliased_cyclic).await.unwrap();
+
+    let mut imported = IndexBuilder::new();
+    let result = imported
+        .import_from_root(
+            &factory.graph_id,
+            &cycle_id,
+            factory.store.as_ref(),
+            &factory.graph_key,
+        )
+        .await;
+
+    assert!(
+        matches!(
+            result,
+            Err(crate::AksharaError::Integrity(
+                crate::IntegrityError::CycleDetected(_)
+            ))
+        ),
+        "Cyclic index must return CycleDetected error, got: {:?}",
+        result
+    );
+}
