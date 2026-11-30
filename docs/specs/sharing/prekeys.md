@@ -81,17 +81,21 @@ The Pre-Key protocol enables **Asynchronous Sharing**, allowing an authorized cr
 │  Pre-Key Bundle Structure                                   │
 │                                                             │
 │  {                                                          │
-│    "static_identity_key": X25519_public_key,                │
-│    "pre_keys": [                                            │
-│      { "index": 0, "public_key": X25519_pubkey_0 },         │
-│      { "index": 1, "public_key": X25519_pubkey_1 },         │
+│    "device_identity": Identity,                             │
+│    "pre_keys": {                                            │
+│      0: X25519_pubkey_0,                                    │
+│      1: X25519_pubkey_1,                                    │
 │      ...                                                    │
-│      { "index": 99, "public_key": X25519_pubkey_99 }        │
-│    ],                                                       │
-│    "signature": Executive_Key_Signature,                    │
-│    "credential_index": 0,                                   │
-│    "next_prekey_index": 100                                 │
+│    },                                                       │
+│    "pre_key_signatures": {                                  │
+│      0: Executive_Sig("akshara.v1.prekey" || id || 0 || pk0)│
+│      1: Executive_Sig("akshara.v1.prekey" || id || 1 || pk1)│
+│      ...                                                    │
+│    }                                                        │
 │  }                                                          │
+│                                                             │
+│  Note: Per-key signatures allow the Relay to strip consumed │
+│  pre-keys without invalidating the remaining bundle.        │
 │                                                             │
 │  Stored on Relay as:                                        │
 │    /inbox/<identity_id>/prekeys                             │
@@ -142,29 +146,24 @@ Output: Array of (index, public_key) pairs
 3. Return pre_keys
 ```
 
-### 3.3. Bundle Signing
+### 3.3. Per-Key Signing
 
 ```
-Input:  pre_keys, static_identity_key, executive_signer
+Input:  pre_keys, device_identity, executive_signer
 Output: signed_bundle
 
-1. bundle = {
-       static_identity_key: static_identity_key,
+1. pre_key_signatures = {}
+   for (index, pub_key) in pre_keys:
+       payload = "akshara.v1.prekey" || CBOR_encode(device_identity) || uint32_be(index) || CBOR_encode(pub_key)
+       pre_key_signatures[index] = executive_signer.sign(payload)
+
+2. signed_bundle = {
+       device_identity: device_identity,
        pre_keys: pre_keys,
-       credential_index: executive_signer.credential_index(),
-       next_prekey_index: pre_keys[-1].index + 1
+       pre_key_signatures: pre_key_signatures
    }
 
-2. // Sign the bundle
-   message = CBOR_encode(bundle)
-   signature = executive_signer.sign(message)
-
-3. signed_bundle = {
-       bundle: bundle,
-       signature: signature
-   }
-
-4. Return signed_bundle
+3. Return signed_bundle
 ```
 
 ---

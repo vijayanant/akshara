@@ -62,3 +62,28 @@ async fn test_prekey_reuse_attack_prevention() {
         "Pre-key reuse attack succeeded! Same prekey returned twice!"
     );
 }
+
+#[tokio::test]
+async fn test_prekey_bundle_signature_valid_after_consumption() {
+    let store = InMemoryStore::new();
+    let mnemonic = SecretIdentity::generate_mnemonic().unwrap();
+    let master = MasterIdentity::from_mnemonic(&mnemonic, "").unwrap();
+
+    let bundle = master.generate_pre_key_bundle(0, 0, 3).unwrap();
+    assert!(bundle.verify().is_ok(), "Fresh bundle must verify");
+
+    let device_key = bundle.device_identity.signing_key().clone();
+    store.put_prekey_bundle(&bundle).await.unwrap();
+
+    // Consume one pre-key
+    let consumed = store.consume_prekey(&device_key, 0).await.unwrap();
+    assert!(consumed.is_some());
+
+    // Fetch remaining bundle and verify its signature
+    let remaining = store.get_prekey_bundle(&device_key).await.unwrap().unwrap();
+    assert_eq!(remaining.pre_keys.len(), 2);
+    assert!(
+        remaining.verify().is_ok(),
+        "PreKeyBundle signature must remain valid after consuming one-time pre-keys"
+    );
+}

@@ -187,6 +187,9 @@ pub trait GraphStore: Send + Sync {
                     })?;
                     bundle.pre_keys.insert(index, pub_key);
                 }
+                bundle
+                    .pre_key_signatures
+                    .retain(|idx, _| bundle.pre_keys.contains_key(idx));
 
                 Ok(Some(bundle))
             }

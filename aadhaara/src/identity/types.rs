@@ -77,14 +77,15 @@ impl std::fmt::Debug for MasterIdentity {
 /// `PreKeyBundle` is a collection of signed, one-time-use encryption keys.
 ///
 /// It is stored on the Relay to facilitate asynchronous handshakes with offline recipients.
+/// Each pre-key is signed individually so consuming one key does not invalidate the remaining bundle.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreKeyBundle {
     /// The public identity of the device that owns these pre-keys.
     pub device_identity: Identity,
     /// A map of index -> Public Encryption Key (X25519).
     pub pre_keys: BTreeMap<u32, EncryptionPublicKey>,
-    /// A signature over the canonical bytes of (device_identity + pre_keys).
-    pub signature: Signature,
+    /// Per-key Executive signatures over canonical `(device_identity, index, pre_key)`.
+    pub pre_key_signatures: BTreeMap<u32, Signature>,
 }
 
 /// `ShadowCertificate` provides mathematical proof that a Master Executive key
@@ -302,6 +303,7 @@ impl MasterIdentity {
         let device_secret = self.derive_child(&device_path, None)?;
 
         let mut pre_keys = BTreeMap::new();
+        let mut pre_key_signatures = BTreeMap::new();
         for i in 0..count {
             let index = start_index + i;
             let path = format!(
@@ -313,19 +315,18 @@ impl MasterIdentity {
                 index
             );
             let child = self.derive_child(&path, None)?;
-            pre_keys.insert(index, child.public().encryption_key().clone());
+            let pub_key = child.public().encryption_key().clone();
+            let payload =
+                PreKeyBundle::signing_payload(&device_secret.public, index, &pub_key)?;
+            let sig = device_secret.sign(&payload);
+            pre_keys.insert(index, pub_key);
+            pre_key_signatures.insert(index, sig);
         }
-
-        // AKSHARA RITUAL: Canonicalize and sign the bundle
-        let mut data_to_sign = crate::base::encoding::to_canonical_bytes(&device_secret.public)?;
-        data_to_sign.extend(crate::base::encoding::to_canonical_bytes(&pre_keys)?);
-
-        let signature = device_secret.sign(&data_to_sign);
 
         Ok(PreKeyBundle {
             device_identity: device_secret.public().clone(),
             pre_keys,
-            signature,
+            pre_key_signatures,
         })
     }
 }
@@ -648,14 +649,39 @@ impl SecretIdentity {
 }
 
 impl PreKeyBundle {
-    /// Verifies the integrity and authority of the bundle.
-    pub fn verify(&self) -> Result<(), AksharaError> {
-        let mut data_to_verify = crate::base::encoding::to_canonical_bytes(&self.device_identity)?;
-        data_to_verify.extend(crate::base::encoding::to_canonical_bytes(&self.pre_keys)?);
+    pub(crate) fn signing_payload(
+        device_identity: &Identity,
+        index: u32,
+        pre_key: &EncryptionPublicKey,
+    ) -> Result<Vec<u8>, AksharaError> {
+        let mut data = b"akshara.v1.prekey".to_vec();
+        data.extend(crate::base::encoding::to_canonical_bytes(device_identity)?);
+        data.extend(index.to_be_bytes());
+        data.extend(crate::base::encoding::to_canonical_bytes(pre_key)?);
+        Ok(data)
+    }
 
-        self.device_identity
-            .signing_key()
-            .verify(&data_to_verify, &self.signature)
+    /// Verifies the integrity and authority of every pre-key in the bundle.
+    pub fn verify(&self) -> Result<(), AksharaError> {
+        if self.pre_keys.len() != self.pre_key_signatures.len() {
+            return Err(AksharaError::Integrity(
+                crate::base::error::IntegrityError::UnauthorizedSigner(
+                    "PreKeyBundle pre_keys and pre_key_signatures count mismatch".to_string(),
+                ),
+            ));
+        }
+
+        for (index, pre_key) in &self.pre_keys {
+            let sig = self.pre_key_signatures.get(index).ok_or_else(|| {
+                AksharaError::Integrity(crate::base::error::IntegrityError::UnauthorizedSigner(
+                    format!("Missing signature for pre-key index {}", index),
+                ))
+            })?;
+            let payload = Self::signing_payload(&self.device_identity, *index, pre_key)?;
+            self.device_identity.signing_key().verify(&payload, sig)?;
+        }
+
+        Ok(())
     }
 }
 
