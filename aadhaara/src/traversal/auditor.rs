@@ -29,10 +29,10 @@ pub struct Auditor<'a, S: GraphStore + ?Sized> {
     /// Memoized graph legislators (graph_id -> root_key).
     pub(crate) memoized_graph_legislators:
         std::sync::Arc<std::sync::RwLock<std::collections::HashMap<GraphId, SigningPublicKey>>>,
-    /// Memoized trusted executives for a given graph.
+    /// Memoized trusted executives for a given parent manifest state.
     pub(crate) memoized_trusted_executives: std::sync::Arc<
         std::sync::RwLock<
-            std::collections::HashMap<GraphId, std::collections::HashSet<SigningPublicKey>>,
+            std::collections::HashMap<ManifestId, std::collections::HashSet<SigningPublicKey>>,
         >,
     >,
 }
@@ -149,6 +149,7 @@ impl<'a, S: GraphStore + ?Sized> Auditor<'a, S> {
                     current_id
                 )))
             })?;
+            manifest.verify_integrity()?;
 
             if manifest.identity_anchor() == ManifestId::null() {
                 // Found a genesis manifest!
@@ -253,6 +254,7 @@ impl<'a, S: GraphStore + ?Sized> Auditor<'a, S> {
                         parent_id
                     )))
                 })?;
+                parent.verify_integrity()?;
                 queue.push_back(parent);
             }
         }
@@ -273,21 +275,23 @@ impl<'a, S: GraphStore + ?Sized> Auditor<'a, S> {
     ) -> Result<bool, AksharaError> {
         let graph_id = manifest.graph_id();
 
-        // 1. Check memoization
+        // 1. Genesis manifests cannot have trust delegations (must be signed by legislator)
+        if manifest.parents().is_empty() {
+            return Ok(false);
+        }
+
+        // 2. Check memoization keyed by parent manifest ID (prevents stale trust after revocation)
         {
             let cache = self.memoized_trusted_executives.read().map_err(|_| {
                 AksharaError::InternalError("memoized_trusted_executives lock poisoned".to_string())
             })?;
-            if let Some(set) = cache.get(&graph_id)
-                && set.contains(root_key)
-            {
-                return Ok(true);
+            for parent_id in manifest.parents() {
+                if let Some(set) = cache.get(parent_id)
+                    && set.contains(root_key)
+                {
+                    return Ok(true);
+                }
             }
-        }
-
-        // 2. Genesis manifests cannot have trust delegations (must be signed by legislator)
-        if manifest.parents().is_empty() {
-            return Ok(false);
         }
 
         // 3. Scan parent states for a trust block
@@ -302,6 +306,7 @@ impl<'a, S: GraphStore + ?Sized> Auditor<'a, S> {
                     parent_id
                 )))
             })?;
+            parent.verify_integrity()?;
 
             // Resolve trust path in parent's content_root.
             // We use the graph_key if available, otherwise fallback to well-known identity key.
@@ -312,11 +317,13 @@ impl<'a, S: GraphStore + ?Sized> Auditor<'a, S> {
                 .resolve_path(&graph_id, parent.content_root(), &trust_path, key)
                 .await
             {
-                // Verify it's an AksharaTrustV1 block
+                // Verify it's an AksharaTrustV1 block with valid integrity & signature
                 let block_id = BlockId::try_from(addr)?;
                 if let Ok(Some(block)) = self.store.get_block(&block_id).await
                     && block.block_type() == &crate::graph::BlockType::AksharaTrustV1
                 {
+                    block.verify_integrity()?;
+
                     // SECURITY RITUAL: Only the Legislator can grant trust.
                     let legislator = self.discover_graph_legislator(manifest).await?;
                     if block.author() != &legislator {
@@ -329,7 +336,7 @@ impl<'a, S: GraphStore + ?Sized> Auditor<'a, S> {
                         continue;
                     }
 
-                    // Success! Update cache
+                    // Success! Update cache keyed by parent_id
                     {
                         let mut cache = self.memoized_trusted_executives.write().map_err(|_| {
                             AksharaError::InternalError(
@@ -337,7 +344,7 @@ impl<'a, S: GraphStore + ?Sized> Auditor<'a, S> {
                             )
                         })?;
                         cache
-                            .entry(graph_id)
+                            .entry(*parent_id)
                             .or_insert_with(std::collections::HashSet::new)
                             .insert(root_key.clone());
                     }

@@ -396,3 +396,44 @@ async fn test_reconciler_fast_sync_skips_intermediate_blocks() {
         "Full sync must include intermediate block1"
     );
 }
+
+#[tokio::test]
+async fn test_reconciler_converge_rejects_forged_block() {
+    use crate::{Block, BlockType};
+    let factory = TestFactory::new().await;
+    let dest = InMemoryStore::new();
+
+    let valid_block = Block::new(
+        factory.graph_id,
+        b"authentic".to_vec(),
+        BlockType::AksharaDataV1,
+        vec![],
+        &factory.graph_key,
+        &factory.identity,
+    )
+    .unwrap();
+
+    // Store a forged block (valid CBOR, invalid signature) under valid_block.id()
+    let forged_block = Block::from_raw_parts(
+        valid_block.id(),
+        valid_block.author().clone(),
+        crate::base::crypto::Signature::new(vec![0u8; 64]),
+        valid_block.content().clone(),
+        valid_block.block_type().clone(),
+        valid_block.parents().to_vec(),
+    );
+    factory.store.put_block(&forged_block).await.unwrap();
+
+    let delta = crate::protocol::Delta::new(vec![Address::from(valid_block.id())]);
+    let reconciler = Reconciler::new(factory.store.as_ref());
+    let result = reconciler.converge(&delta, &dest).await;
+
+    assert!(
+        result.is_err(),
+        "Reconciler::converge must reject blocks with invalid signatures/CIDs"
+    );
+    assert!(
+        dest.get_block(&valid_block.id()).await.unwrap().is_none(),
+        "Forged block must not be written to destination store"
+    );
+}

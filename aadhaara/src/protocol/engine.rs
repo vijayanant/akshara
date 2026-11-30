@@ -251,10 +251,22 @@ impl<'a, S: GraphStore + ?Sized> Reconciler<'a, S> {
 
             if addr.codec() == crate::base::address::CODEC_AKSHARA_MANIFEST {
                 let m: crate::graph::Manifest = crate::base::encoding::from_canonical_bytes(data)?;
+                if Address::from(m.id()) != *addr {
+                    return Err(AksharaError::Integrity(
+                        crate::base::error::IntegrityError::ManifestIdMismatch(m.id()),
+                    ));
+                }
+                m.verify_integrity()?;
                 dest.put_manifest(&m).await?;
                 report.manifests_synced += 1;
             } else {
                 let b: crate::graph::Block = crate::base::encoding::from_canonical_bytes(data)?;
+                if Address::from(b.id()) != *addr {
+                    return Err(AksharaError::Integrity(
+                        crate::base::error::IntegrityError::BlockIdMismatch(b.id()),
+                    ));
+                }
+                b.verify_integrity()?;
                 dest.put_block(&b).await?;
                 report.blocks_synced += 1;
             }
