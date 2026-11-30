@@ -258,7 +258,10 @@ impl<'a, S: GraphStore + ?Sized> IdentityGraph<'a, S> {
                 Ok(_) => { /* Still valid at credential path; verify no revocation tombstone */ }
                 Err(AksharaError::Integrity(IntegrityError::UnauthorizedSigner(msg))) => {
                     return Err(AksharaError::Integrity(IntegrityError::UnauthorizedSigner(
-                        format!("Signer is revoked in the latest state {}: {}", frontier, msg),
+                        format!(
+                            "Signer is revoked in the latest state {}: {}",
+                            frontier, msg
+                        ),
                     )));
                 }
                 Err(e) => return Err(e),

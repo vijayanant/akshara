@@ -316,8 +316,7 @@ impl MasterIdentity {
             );
             let child = self.derive_child(&path, None)?;
             let pub_key = child.public().encryption_key().clone();
-            let payload =
-                PreKeyBundle::signing_payload(&device_secret.public, index, &pub_key)?;
+            let payload = PreKeyBundle::signing_payload(&device_secret.public, index, &pub_key)?;
             let sig = device_secret.sign(&payload);
             pre_keys.insert(index, pub_key);
             pre_key_signatures.insert(index, sig);
@@ -558,10 +557,10 @@ impl SecretIdentity {
     pub fn derive_discovery_id(&self, graph_id: &GraphId) -> Result<Lakshana, AksharaError> {
         // AKSHARA RITUAL: For a device, we use its own secret signing key as the HMAC key
         // to isolate discovery to the specific device-graph pair.
-        let mut hmac = Hmac::<sha2::Sha256>::new_from_slice(self.signing_key.as_bytes())
-            .map_err(|e| {
-            AksharaError::InternalError(format!("HMAC initialization failed: {}", e))
-        })?;
+        let mut hmac =
+            Hmac::<sha2::Sha256>::new_from_slice(self.signing_key.as_bytes()).map_err(|e| {
+                AksharaError::InternalError(format!("HMAC initialization failed: {}", e))
+            })?;
 
         hmac.update(b"akshara.v1.discovery");
         hmac.update(graph_id.as_bytes());
@@ -575,10 +574,10 @@ impl SecretIdentity {
 
     /// Derives the root Identity Lakshana from this identity's key.
     pub fn derive_identity_lakshana(&self) -> Result<Lakshana, AksharaError> {
-        let mut hmac = Hmac::<sha2::Sha256>::new_from_slice(self.signing_key.as_bytes())
-            .map_err(|e| {
-            AksharaError::InternalError(format!("HMAC initialization failed: {}", e))
-        })?;
+        let mut hmac =
+            Hmac::<sha2::Sha256>::new_from_slice(self.signing_key.as_bytes()).map_err(|e| {
+                AksharaError::InternalError(format!("HMAC initialization failed: {}", e))
+            })?;
 
         hmac.update(b"akshara.v1.discovery");
 

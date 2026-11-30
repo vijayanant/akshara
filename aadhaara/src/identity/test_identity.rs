@@ -534,7 +534,10 @@ fn test_slip0010_rejects_overflow_index() {
     let master = crate::identity::types::MasterIdentity::from_mnemonic(MNEMONIC_1, "").unwrap();
     // 2147483648 = 0x8000_0000; adding 0x8000_0000 would overflow u32
     let res = master.derive_child("m/44'/999'/0'/0'/2147483648'", None);
-    assert!(res.is_err(), "Index >= 0x8000_0000 must return Err, not panic");
+    assert!(
+        res.is_err(),
+        "Index >= 0x8000_0000 must return Err, not panic"
+    );
 }
 
 #[test]

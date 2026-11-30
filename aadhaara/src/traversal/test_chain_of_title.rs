@@ -410,9 +410,7 @@ async fn test_auditor_warm_cache_rejects_after_trust_removal() {
     );
     store.put_manifest(&bob_m2).await.unwrap();
 
-    let result = auditor
-        .audit_manifest(&bob_m2, Some(&alice_graph_id))
-        .await;
+    let result = auditor.audit_manifest(&bob_m2, Some(&alice_graph_id)).await;
     assert!(
         result.is_err(),
         "Warm Auditor must not serve stale cached trust after trust delegation is removed"
@@ -460,7 +458,12 @@ async fn test_auditor_enforces_frontier_rule_for_collaborator() {
         )
         .unwrap();
     let bob_id_root_v1 = bob_id_b1
-        .build(bob_id_graph_id, store.as_ref(), &bob_root, &IDENTITY_GRAPH_KEY)
+        .build(
+            bob_id_graph_id,
+            store.as_ref(),
+            &bob_root,
+            &IDENTITY_GRAPH_KEY,
+        )
         .await
         .unwrap();
     let bob_anchor_v1 = Manifest::new(
@@ -489,7 +492,10 @@ async fn test_auditor_enforces_frontier_rule_for_collaborator() {
     let mut trust_idx = crate::traversal::IndexBuilder::new();
     trust_idx
         .insert(
-            &format!(".akshara.trust/{}", bob_root.public().signing_key().to_hex()),
+            &format!(
+                ".akshara.trust/{}",
+                bob_root.public().signing_key().to_hex()
+            ),
             Address::from(trust_block.id()),
         )
         .unwrap();
@@ -554,7 +560,12 @@ async fn test_auditor_enforces_frontier_rule_for_collaborator() {
         )
         .unwrap();
     let bob_id_root_v2 = bob_id_b2
-        .build(bob_id_graph_id, store.as_ref(), &bob_root, &IDENTITY_GRAPH_KEY)
+        .build(
+            bob_id_graph_id,
+            store.as_ref(),
+            &bob_root,
+            &IDENTITY_GRAPH_KEY,
+        )
         .await
         .unwrap();
     let bob_anchor_v2 = Manifest::new(

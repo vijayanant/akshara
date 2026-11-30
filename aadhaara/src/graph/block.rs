@@ -57,9 +57,9 @@ impl BlockType {
             "akshara.revocation.v1" | "revocation" => Ok(Self::AksharaRevocationV1),
             "akshara.trust.v1" => Ok(Self::AksharaTrustV1),
             "akshara.succession.v1" => Ok(Self::AksharaSuccessionV1),
-            _ if s.starts_with("akshara.") => Err(AksharaError::Integrity(
-                IntegrityError::MalformedId,
-            )),
+            _ if s.starts_with("akshara.") => {
+                Err(AksharaError::Integrity(IntegrityError::MalformedId))
+            }
             _ => Ok(Self::Custom(s.to_string())),
         }
     }

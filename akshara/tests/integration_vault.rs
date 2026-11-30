@@ -155,7 +155,10 @@ async fn vault_ephemeral_vs_branch_roundtrip_parity() {
     let mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art";
 
     let ephemeral = EphemeralVault::default();
-    ephemeral.initialize(Some(mnemonic.to_string())).await.unwrap();
+    ephemeral
+        .initialize(Some(mnemonic.to_string()))
+        .await
+        .unwrap();
 
     // Simulate PlatformVault's exact storage/load path: derive_branch_from_mnemonic -> to_bytes -> from_bytes
     let branch2 = SecretIdentity::from_bytes(
