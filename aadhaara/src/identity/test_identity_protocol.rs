@@ -144,3 +144,36 @@ async fn test_akshara_full_authority_chain_verification() {
             .expect("Manifest integrity failed");
     }
 }
+
+#[test]
+fn test_sign_manifest_shadowed_passes_verify_integrity() {
+    use crate::base::crypto::GraphKey;
+    use crate::graph::ManifestHeader;
+
+    let mnemonic = SecretIdentity::generate_mnemonic().unwrap();
+    let master = MasterIdentity::from_mnemonic(&mnemonic, "").unwrap();
+    let executive = master.derive_child("m/44'/999'/0'/1'/0'", None).unwrap();
+    let graph_id = GraphId::new();
+    let graph_key = GraphKey::generate(&mut rand::rngs::OsRng);
+
+    let mut header = ManifestHeader {
+        graph_id,
+        content_root: BlockId::null(),
+        parents: vec![],
+        identity_anchor: ManifestId::null(),
+        schema_anchor: Address::null(),
+        signer_path_hash: [0u8; 32],
+        authority_proof: None,
+        created_at: 0,
+    };
+
+    let (shadow_pub, signature) = executive
+        .sign_manifest_shadowed(&mut header, &graph_id, Some(&graph_key))
+        .expect("sign_manifest_shadowed failed");
+
+    let id = Manifest::compute_header_id(&header, &shadow_pub);
+    let manifest = Manifest::from_raw_parts(id, header, shadow_pub, signature);
+    manifest
+        .verify_integrity()
+        .expect("Manifest signed via sign_manifest_shadowed must pass verify_integrity()");
+}

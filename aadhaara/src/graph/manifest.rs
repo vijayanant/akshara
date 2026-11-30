@@ -34,19 +34,7 @@ impl Manifest {
         header: &ManifestHeader,
         author: &SigningPublicKey,
     ) -> ManifestId {
-        let mut hasher = Sha256::new();
-        hasher.update(header.graph_id.as_bytes());
-        hasher.update(header.content_root.as_ref());
-        for parent in &header.parents {
-            hasher.update(parent.as_ref());
-        }
-        hasher.update(header.identity_anchor.as_ref());
-        hasher.update(header.schema_anchor.as_ref()); // Bind schema to CID
-        hasher.update(author.as_bytes());
-        hasher.update(header.signer_path_hash);
-        hasher.update(header.created_at.to_le_bytes());
-
-        ManifestId::from_sha256(&hasher.finalize())
+        Self::compute_id(header, author)
     }
 
     pub fn new(
