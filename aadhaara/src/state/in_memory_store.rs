@@ -68,7 +68,26 @@ impl GraphStore for InMemoryStore {
     ) -> Result<(), AksharaError> {
         debug!(id = ?id, graph_id = ?graph_id, "Storing manifest bytes");
 
-        // 1. Save content
+        // 1. Validate Frontier Cap BEFORE mutating manifests or heads
+        let mut heads_map = self
+            .heads
+            .write()
+            .map_err(|_| AksharaError::Store(StoreError::LockPoisoned))?;
+
+        let mut new_heads = heads_map.get(graph_id).cloned().unwrap_or_default();
+        for parent in parents {
+            new_heads.retain(|h| h != parent);
+        }
+        if !new_heads.contains(id) {
+            new_heads.push(*id);
+        }
+
+        // ENFORCE FRONTIER CAP: Prevent "Head Explosion" DoS
+        if new_heads.len() > MAX_HEADS {
+            return Err(AksharaError::TooManyHeads(MAX_HEADS));
+        }
+
+        // 2. Commit manifest bytes and updated heads atomically
         {
             let mut manifests = self
                 .manifests
@@ -76,28 +95,7 @@ impl GraphStore for InMemoryStore {
                 .map_err(|_| AksharaError::Store(StoreError::LockPoisoned))?;
             manifests.insert(*id, data.to_vec());
         }
-
-        // 2. Update Heads
-        let mut heads_map = self
-            .heads
-            .write()
-            .map_err(|_| AksharaError::Store(StoreError::LockPoisoned))?;
-        let graph_heads = heads_map.entry(*graph_id).or_default();
-
-        // If this manifest replaces parents, remove those parents from heads
-        for parent in parents {
-            graph_heads.retain(|h| h != parent);
-        }
-
-        // Add this manifest as a new head
-        if !graph_heads.contains(id) {
-            graph_heads.push(*id);
-        }
-
-        // ENFORCE FRONTIER CAP: Prevent "Head Explosion" DoS
-        if graph_heads.len() > MAX_HEADS {
-            return Err(AksharaError::TooManyHeads(MAX_HEADS));
-        }
+        heads_map.insert(*graph_id, new_heads);
 
         counter!("akshara.store.put", "type" => "manifest").increment(1);
         Ok(())

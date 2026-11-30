@@ -364,3 +364,45 @@ async fn store_handles_concurrent_writes_to_same_graph() {
     let heads = store.lock().await.get_heads(&graph_id).await.unwrap();
     assert_eq!(heads.len(), num_threads);
 }
+
+#[tokio::test]
+async fn test_in_memory_store_too_many_heads_is_atomic() {
+    let store = InMemoryStore::new();
+    let identity = create_identity();
+    let graph_id = GraphId::new();
+    let anchor = create_dummy_anchor();
+
+    // Fill up to MAX_HEADS (50)
+    for i in 0..50u8 {
+        let m = Manifest::new(
+            graph_id,
+            BlockId::from_sha256(&[i; 32]),
+            vec![],
+            anchor,
+            Address::null(),
+            &identity,
+            None,
+        );
+        store.put_manifest(&m).await.unwrap();
+    }
+
+    // 51st head must fail atomically without persisting the manifest
+    let overflow = Manifest::new(
+        graph_id,
+        BlockId::from_sha256(&[99u8; 32]),
+        vec![],
+        anchor,
+        Address::null(),
+        &identity,
+        None,
+    );
+    let res = store.put_manifest(&overflow).await;
+    assert!(res.is_err(), "51st head should fail with TooManyHeads");
+
+    let heads = store.get_heads(&graph_id).await.unwrap();
+    assert_eq!(heads.len(), 50, "Heads count must remain 50 on failure");
+    assert!(
+        store.get_manifest(&overflow.id()).await.unwrap().is_none(),
+        "Rejected manifest must not be persisted in store"
+    );
+}
