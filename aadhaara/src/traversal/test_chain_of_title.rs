@@ -136,3 +136,87 @@ async fn test_chain_of_title_rejects_malicious_genesis_author() {
     // If Bob's manifest is the only one we have, Auditor will think Bob is the owner.
     // BUT during sync, we compare against local heads.
 }
+
+#[tokio::test]
+async fn test_auditor_rejects_tampered_trust_block() {
+    let mut factory = TestFactory::new().await;
+    let store = factory.store.clone();
+
+    factory.anchor = factory.create_identity_anchor().await;
+    let alice_id = factory.identity.clone();
+    let alice_graph_id = factory.graph_id;
+    let alice_graph_key = factory.graph_key.clone();
+    let alice_anchor = factory.anchor;
+    let alice_genesis = factory.create_genesis().await;
+
+    let mut bob_factory = TestFactory::new().await;
+    bob_factory.store = store.clone();
+    bob_factory.anchor = bob_factory.create_identity_anchor().await;
+    let bob_id = bob_factory.identity.clone();
+    let bob_anchor = bob_factory.anchor;
+    let bob_root_key = bob_id.public().signing_key().clone();
+
+    // Create a valid trust block, then tamper with its serialized signature before storing
+    let trust_block = Block::new(
+        alice_graph_id,
+        vec![],
+        BlockType::AksharaTrustV1,
+        vec![],
+        &alice_graph_key,
+        &alice_id,
+    )
+    .unwrap();
+    let trust_id = trust_block.id();
+    let mut tampered_bytes = crate::base::encoding::to_canonical_bytes(&trust_block).unwrap();
+    let last_idx = tampered_bytes.len() - 1;
+    tampered_bytes[last_idx] ^= 0xFF;
+    store
+        .put_block_bytes(&trust_id, &tampered_bytes)
+        .await
+        .unwrap();
+
+    let mut index_builder = crate::traversal::IndexBuilder::new();
+    index_builder
+        .insert(
+            &format!(".akshara.trust/{}", bob_root_key.to_hex()),
+            Address::from(trust_id),
+        )
+        .unwrap();
+
+    let root_index_id = index_builder
+        .build(alice_graph_id, store.as_ref(), &alice_id, &alice_graph_key)
+        .await
+        .unwrap();
+
+    let alice_trust_manifest = Manifest::new(
+        alice_graph_id,
+        root_index_id,
+        vec![alice_genesis.id()],
+        alice_anchor,
+        Address::null(),
+        &alice_id,
+        None,
+    );
+    store.put_manifest(&alice_trust_manifest).await.unwrap();
+
+    let bob_manifest = Manifest::new(
+        alice_graph_id,
+        factory.dummy_root(),
+        vec![alice_trust_manifest.id()],
+        bob_anchor,
+        Address::null(),
+        &bob_id,
+        None,
+    );
+    store.put_manifest(&bob_manifest).await.unwrap();
+
+    let auditor = Auditor::new(store.as_ref()).with_graph_key(alice_graph_key);
+    let result = auditor
+        .audit_manifest(&bob_manifest, Some(&alice_graph_id))
+        .await;
+
+    assert!(
+        result.is_err(),
+        "Auditor must reject AksharaTrustV1 block with corrupted bytes/signature"
+    );
+}

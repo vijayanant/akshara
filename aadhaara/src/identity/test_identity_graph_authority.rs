@@ -336,3 +336,86 @@ async fn test_identity_graph_revocation_scenario() {
         "Revoked key at latest should fail (Ghost Branch prevention)"
     );
 }
+
+#[tokio::test]
+async fn test_verify_authority_rejects_revocation_tombstone_even_when_credential_remains() {
+    let store = InMemoryStore::new();
+    let identity = SecretIdentity::generate(&mut rand::rngs::OsRng).unwrap();
+    let master_pubkey = identity.public().signing_key().clone();
+    let graph_id = GraphId::new();
+    let identity_key = crate::identity::graph::IDENTITY_GRAPH_KEY;
+
+    let signer_hex = identity.public().signing_key().to_hex();
+    let auth_block = create_credential_block(&store, graph_id, &identity_key, &identity).await;
+
+    let mut builder_v1 = IndexBuilder::new();
+    builder_v1
+        .insert(
+            &format!("credentials/{}", signer_hex),
+            Address::from(auth_block),
+        )
+        .unwrap();
+
+    let root_v1 = builder_v1
+        .build(graph_id, &store, &identity, &identity_key)
+        .await
+        .unwrap();
+    let manifest_v1 = Manifest::new(
+        graph_id,
+        root_v1,
+        vec![],
+        ManifestId::null(),
+        Address::null(),
+        &identity,
+        None,
+    );
+    store.put_manifest(&manifest_v1).await.unwrap();
+
+    // Append revocation tombstone WHILE keeping the original credential entry in the index
+    let revocation_block_id =
+        create_revocation_block(&store, graph_id, &identity_key, &identity).await;
+
+    let mut builder_v2 = IndexBuilder::new();
+    builder_v2
+        .insert(
+            &format!("credentials/{}", signer_hex),
+            Address::from(auth_block),
+        )
+        .unwrap();
+    builder_v2
+        .insert(
+            &format!("revocations/{}", signer_hex),
+            Address::from(revocation_block_id),
+        )
+        .unwrap();
+
+    let root_v2 = builder_v2
+        .build(graph_id, &store, &identity, &identity_key)
+        .await
+        .unwrap();
+    let manifest_v2 = Manifest::new(
+        graph_id,
+        root_v2,
+        vec![manifest_v1.id()],
+        manifest_v1.id(),
+        Address::null(),
+        &identity,
+        None,
+    );
+    store.put_manifest(&manifest_v2).await.unwrap();
+
+    let identity_graph = IdentityGraph::new(&store);
+    let result = identity_graph
+        .verify_authority(
+            &master_pubkey,
+            &manifest_v1.id(),
+            &master_pubkey,
+            Some(&manifest_v2.id()),
+        )
+        .await;
+
+    assert!(
+        result.is_err(),
+        "Revocation tombstone at latest_identity must reject signer even if credentials/<key> still exists"
+    );
+}

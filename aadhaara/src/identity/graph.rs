@@ -228,8 +228,9 @@ impl<'a, S: GraphStore + ?Sized> IdentityGraph<'a, S> {
             }
         }
 
-        // 2. PRIMARY CHECK: Verify authority at the local anchor
+        // 2. PRIMARY CHECK: Verify authority and absence of revocation at the local anchor
         self.check_authorization_at(signer, anchor).await?;
+        self.check_not_revoked_at(signer, anchor).await?;
 
         // 3. LATEST STATE PROTECTION: Prevent "Ghost Branches" by checking the latest known state.
         // If a revocation exists at the frontier, this manifest is rejected regardless of its local anchor.
@@ -244,7 +245,7 @@ impl<'a, S: GraphStore + ?Sized> IdentityGraph<'a, S> {
 
         if let Some(latest) = latest_to_check {
             match self.check_authorization_at(signer, latest).await {
-                Ok(_) => { /* Still valid at frontier */ }
+                Ok(_) => { /* Still valid at credential path; verify no revocation tombstone */ }
                 Err(AksharaError::Integrity(IntegrityError::UnauthorizedSigner(msg))) => {
                     return Err(AksharaError::Integrity(IntegrityError::UnauthorizedSigner(
                         format!("Signer is revoked in the latest state {}: {}", latest, msg),
@@ -252,10 +253,7 @@ impl<'a, S: GraphStore + ?Sized> IdentityGraph<'a, S> {
                 }
                 Err(e) => return Err(e),
             }
-        } else {
-            // No latest state available (e.g., shared graph). Check revocation at the anchor
-            // itself — if the signer was already revoked at the time of signing, reject.
-            self.check_not_revoked_at(signer, anchor).await?;
+            self.check_not_revoked_at(signer, latest).await?;
         }
 
         debug!("Signer authority verified via frontier-aware walk");
