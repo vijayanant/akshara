@@ -14,7 +14,7 @@
 
 **The modern web was built on trust. That is a structural vulnerability.**
 
-Whether it is a cloud giant, a SaaS startup, or a self-hosted server—whoever hosts your data has ultimate access to read, analyze, or leak it. For public social networks, this might be acceptable. But for **healthcare**, **legal council**, and **corporate governance**, "trusting the landlord" is a fundamental design failure.
+Whether it is a cloud giant, a SaaS startup, or a self-hosted server—whoever hosts your data has ultimate access to read, analyze, or leak it. For public social networks, this might be acceptable. But for **healthcare**, **legal counsel**, and **corporate governance**, "trusting the landlord" is a fundamental design failure.
 
 **Akshara sidesteps the landlord entirely.** 
 
@@ -24,7 +24,7 @@ We decompose your application data/documents into cryptographically secure block
 
 ## Architectural Superpowers
 
-Akshara is engineered around six key design decisions that set it apart from standard databases, encryption tools, and local-first frameworks:
+Akshara is engineered around seven key design decisions that set it apart from standard databases, encryption tools, and local-first frameworks:
 
 ### 🛡️ 1. The Blind Relay & Metadata Shield
 * **The Concept:** The Relay hosts blocks indexed only by anonymous, one-way derived **Lakshanas**. 
@@ -34,7 +34,7 @@ Akshara is engineered around six key design decisions that set it apart from sta
 * **The Concept:** Akshara derives graph-isolated signing keys from your master seed for every separate workspace.
 * **Why it matters:** In traditional systems, signing multiple files with a single master key allows observers to link your identity across different projects. With Shadow Identities, your signatures on Project A cannot be cryptographically correlated with your signatures on Project B.
 
-### ⚡ 3. Range-Limited Syncing & Deferred Decryption
+### ⚡ 3. Lazy Syncing & Deferred Decryption
 * **The Concept:** The sync engine exchanges only lightweight Merkle Index roots and Manifest timelines (SyncMode::Fast).
 * **Why it matters:** It minimizes network overhead during initial sync. The sync layer does not download or decrypt heavy block payloads (like files or large sub-graphs) until they are explicitly read by the client application.
 
@@ -48,7 +48,7 @@ Akshara is engineered around six key design decisions that set it apart from sta
 
 ### 🦀 6. Declarative Block Decomposition
 * **The Concept:** Define complex data models directly in standard Rust structures annotated with `#[derive(AksharaDocument)]`.
-* **Why it matters:** Attributes like `#[collaborative_text]` (sentence-level splitting for concurrent edits) or `#[chunked]` (automatic Merkle-linked file slicing) are resolved automatically by compile-time macros, eliminating thousands of lines of cryptographic boilerplate.
+* **Why it matters:** Attributes like `#[chunked(sentences)]` (sentence-level splitting for concurrent edits) or `#[chunked]` (automatic Merkle-linked file slicing) are resolved automatically by compile-time macros, eliminating thousands of lines of cryptographic boilerplate.
 
 ### 📜 7. Cryptographic Lineage & History Auditing
 * **The Concept:** Document edits are tracked as Merkle-DAG revisions, retaining block-level signatures, author public keys, and timestamps.
@@ -64,16 +64,16 @@ Define your collaborative data models and interact with them using standard Rust
 
 ```rust
 use akshara::{Client, ClientConfig};
-use akshara_schema::{AksharaDocument, LazyField};
+use akshara::schema::{AksharaDocument, LazyField};
 use serde::{Serialize, Deserialize};
 
 // 1. Define your secure data model
 #[derive(AksharaDocument, Serialize, Deserialize, Clone, Debug)]
-struct CaseFolder {
+struct CaseRecord {
     pub client_name: String,
     
     // Sentence-level splitting for concurrent real-time collaboration
-    #[collaborative_text]
+    #[chunked(sentences)]
     pub summary: String,
     
     // Sliced automatically into cryptographically linked 1MB blocks
@@ -98,7 +98,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let doc_path = "/cases/alpha";
 
     // 4. Populate and stage the document
-    let record = CaseFolder {
+    let record = CaseRecord {
         client_name: "John Doe".to_string(),
         summary: "Defendant claims innocence. Evidence was collected at the scene.".to_string(),
         video_evidence: vec![0u8; 5 * 1024 * 1024], // 5 MB video payload
@@ -114,7 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 6. Retrieve and automatically reassemble the document
     // (This decrypts the main structure and metadata, but defers lazy fields)
-    let recovered: CaseFolder = graph.get_document(doc_path).await?;
+    let recovered: CaseRecord = graph.get_document(doc_path).await?;
     println!("Loaded document for: {}", recovered.client_name);
 
     Ok(())
@@ -138,7 +138,7 @@ if graph.exists("/cases/alpha").await? {
 }
 
 // 4. Query full cryptographic edit history of a document
-let typed_history = graph.history::<CaseFolder>("/cases/alpha").await?;
+let typed_history = graph.history::<CaseRecord>("/cases/alpha").await?;
 for version in typed_history {
     println!(
         "Version committed by {} at {}: {}",
@@ -234,7 +234,7 @@ Akshara is currently in **v0.1.0-alpha**. All core local cryptography, staging, 
 ### Currently Implemented
 * **Identity Management:** BIP-39 + SLIP-0010 24-word recovery seed, signing keys, and derivation.
 * **Cryptography:** XChaCha20-Poly1305 authenticated symmetric encryption, Ed25519 signatures, X25519 key exchange.
-* **Document Engine:** Custom `AksharaDocument` derive macro with `#[collection]`, `#[chunked]`, `#[collaborative_text]` modifiers.
+* **Document Engine:** Custom `AksharaDocument` derive macro with `#[chunked(sentences)]`, `#[chunked]`, `#[collection]`, and `#[lazy]` modifiers.
 * **Security Guardrails:** Shadow identities for graph isolation, OS Keychain integration for branch secrets, and re-verification of incoming CIDs.
 * **Storage Engine:** We updated `GraphStore` to be a pure byte-oriented trait (no cryptographic type leakage to DB drivers!). Plus, we wrote a fast persistent SQLite adapter with prepared query caching and a simple read connection pool to get parallel readers under WAL mode.
 * **Sync Core:** Reconciler for local/remote head convergence, Auditor for chain-of-title checks, and mock transport layers.
