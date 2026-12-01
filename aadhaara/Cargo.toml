@@ -47,3 +47,7 @@ proptest = "1.1"
 [[bench]]
 name = "sync_bench"
 harness = false
+
+[[bench]]
+name = "kernel_bench"
+harness = false

@@ -52,3 +52,8 @@ tempfile = { workspace = true }
 tokio-test = { workspace = true }
 proptest = { workspace = true }
 mockall = { workspace = true }
+criterion = "0.8"
+
+[[bench]]
+name = "sdk_bench"
+harness = false
