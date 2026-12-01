@@ -11,8 +11,8 @@
 
 This spec defines:
 - The `AksharaDocument` derive macro and its annotations
-- The block-mapping modes: `#[block]`, `#[collection]`, `#[chunked]`, `#[collaborative_text]`
-- `LazyField<T>` — deferred loading handles
+- The block-mapping modes: un-annotated (grouped in `.akshara.document`), `#[block]`, `#[collection]`, `#[chunked]` (`bytes` / `sentences`)
+- `LazyField<T>` — deferred loading handles (composable with any layout mode)
 - Schema metadata storage in the index
 - How typed documents map to blocks, paths, and CID structures
 
@@ -120,11 +120,14 @@ pub enum BlockMode {
 
 ## 2. Field Annotations
 
-Field paths are automatically derived from the struct field names relative to the document root (e.g. `doc_path/field_name`). The mapping behavior is configured using standard attributes.
+Field paths are automatically derived from the struct field names relative to the document root (e.g. `doc_path/field_name`).
 
-### 2.1 `#[block]` (default)
+* **Un-annotated fields (default):** Grouped together into a single shared `doc_path/.akshara.document` block (`AksharaDataV1`). Grouping scalars amortizes the ~150-byte per-block CID/signature/AEAD overhead across all un-annotated fields.
+* **Annotated fields (`#[block]`, `#[collection]`, `#[chunked(...)]`, `#[lazy]`):** Stored in their own block or sub-index at `doc_path/field_name` and **excluded** from `.akshara.document` so payloads are never double-encrypted.
 
-Creates a standalone block for the field's serialized value. Used for structured data (structs, nested maps, or standard primitive values).
+### 2.1 `#[block]`
+
+Explicit opt-in to store a single field in its own standalone `AksharaDataV1` block at `doc_path/field_name`. Use when a scalar or nested struct needs independent per-field provenance or concurrent updates.
 
 ```rust
 struct Demographics {
@@ -134,8 +137,10 @@ struct Demographics {
 
 #[derive(AksharaDocument)]
 struct Patient {
+    patient_id: String, // Grouped in .akshara.document
+
     #[block]
-    demographics: Demographics,
+    demographics: Demographics, // Independent block at doc_path/demographics
 }
 ```
 
@@ -158,35 +163,29 @@ struct Patient {
 
 **Fractional indexing:** The items are indexed using ordered strings (e.g. `"a0000"`, `"a0001"`). Midpoint strings are computed during insertions to preserve order without re-Ciding neighboring blocks.
 
-### 2.3 `#[chunked]`
+### 2.3 `#[chunked]` / `#[chunked(strategy)]`
 
-Splits large binary or text fields into fixed-size chunks organized under a Merkle sub-index. Recommended for payloads exceeding 1MB (e.g. PDFs, images, or large raw datasets).
+Splits large binary or text fields into an ordered Merkle sub-index (`AksharaIndexV1`) of `AksharaDataV1` blocks, parameterized by splitting strategy:
+
+* **`#[chunked]` / `#[chunked(bytes)]` (default):** Fixed-size byte slicing (1 MiB chunks) for large binary media, logs, or unstructured payloads.
+* **`#[chunked(sentences)]`:** Semantic sentence-boundary splitting for prose so concurrent edits to different sentences touch disjoint leaves.
 
 ```rust
 #[derive(AksharaDocument)]
 struct Document {
-    #[chunked]
+    #[chunked(sentences)]
+    summary: String,
+
+    #[chunked] // equivalent to #[chunked(bytes)]
     content: Vec<u8>,
 }
 ```
 
-The chunk size can be configured dynamically using `ChunkedBlockAdapter::set_chunk_size(size)`.
+The chunk size for byte slicing can be configured dynamically using `ChunkedLayout` / `max_block_size`.
 
-### 2.4 `#[collaborative_text]`
+### 2.4 `#[lazy]` and `LazyField<T>`
 
-Splits a large string into sentence-level blocks indexed via fractional indexing. Designed for collaborative text documents where users might concurrently edit different parts of the text.
-
-```rust
-#[derive(AksharaDocument)]
-struct Note {
-    #[collaborative_text]
-    body: String,
-}
-```
-
-### 2.5 `#[lazy]` or `LazyField<T>`
-
-Marks a field as deferred-load. The field is not fetched automatically when reading the parent document. Instead, its `Address` is resolved in the index and stored in a `LazyField<T>` placeholder.
+Marks a field as deferred-load. `#[lazy]` is **orthogonal to splitting**: it can be used alone (putting the field in its own standalone block) or combined with `#[chunked(...)]` or `#[collection]` (putting the field in its own multi-block subtree while deferring fetching/decrypting its blocks on `get_document`). Instead of loading the payload eagerly, its root `Address` is resolved in the index and stored in `LazyField<T>`.
 
 ---
 
@@ -198,7 +197,7 @@ Marks a field as deferred-load. The field is not fetched automatically when read
 pub struct LazyField<T> {
     path: String,
     address: Option<Address>,
-    _marker: std::marker::PhantomData<T>,
+    value: Option<T>,
 }
 ```
 
@@ -206,8 +205,11 @@ pub struct LazyField<T> {
 
 ```rust
 impl<T> LazyField<T> {
-    /// Creates a new lazy placeholder for the given path.
+    /// Creates an empty lazy placeholder for the given path.
     pub fn new(path: String) -> Self;
+
+    /// Creates a lazy field holding an initial value to be written on insert_document.
+    pub fn with_value(path: String, value: T) -> Self;
 
     /// The coordinate path of the lazy data.
     pub fn path(&self) -> &str;
@@ -217,16 +219,21 @@ impl<T> LazyField<T> {
 
     /// Sets the resolved block address.
     pub fn set_address(&mut self, address: Address);
+
+    /// Returns the buffered value, if present.
+    pub fn value(&self) -> Option<&T>;
 }
 ```
 
 ### 3.3 Behavior
 
+When `Graph::insert_document` is called, any `LazyField<T>` holding `value: Some(v)` is serialized using its field's layout adapter (`StandaloneLayout`, `ChunkedLayout`, `TextLayout`, or `CollectionLayout`) at `doc_path/field_name` and excluded from `.akshara.document`.
+
 When `Graph::get_document::<PatientRecord>("/patients/001")` is called:
-1. The SDK fetches the root document struct from `/patients/001/.akshara.document`.
-2. Any field of type `LazyField<T>` will have its path resolved in the Merkle index (e.g. `/patients/001/imaging`).
-3. If the path exists in the index, the resolved `Address` is populated into the `LazyField` using `set_address()`.
-4. The field remains deferred; to retrieve its content, the developer reads from the stored `address` or path explicitly using the appropriate adapters or graph operations.
+1. The SDK fetches the grouped un-annotated fields from `/patients/001/.akshara.document`.
+2. Any field of type `LazyField<T>` has its path resolved in the Merkle index (e.g. `/patients/001/imaging`).
+3. If the path exists in the index, the resolved `Address` is populated into the `LazyField` using `set_address()`, without fetching or decrypting its payload blocks.
+4. To retrieve its content on demand, the developer loads it via `LazyField::load` (or the layout adapter) using the stored `address`.
 
 ---
 
@@ -237,14 +244,14 @@ When `Graph::get_document::<PatientRecord>("/patients/001")` is called:
 ```rust
 #[derive(AksharaDocument)]
 struct Meeting {
-    objective: String,  // Defaults to #[block]
+    objective: String,  // Un-annotated: grouped in .akshara.document
 
     #[collection]
     agenda: Vec<AgendaItem>,
 
     #[lazy]
     #[chunked]
-    spec_pdf: Vec<u8>,
+    spec_pdf: LazyField<Vec<u8>>,
 }
 ```
 
@@ -282,10 +289,11 @@ meetings/001/
 
 | Mode | Block Type |
 |---|---|
-| `#[block]` | `BlockType::AksharaDataV1` |
+| Un-annotated (default) | Grouped in `doc_path/.akshara.document` (`BlockType::AksharaDataV1`) |
+| `#[block]` | Standalone `BlockType::AksharaDataV1` at `doc_path/field_name` |
 | `#[collection]` | Items: `BlockType::AksharaDataV1`, Sub-Index: `BlockType::AksharaIndexV1` |
-| `#[chunked]` | Chunks: `BlockType::AksharaDataV1`, Sub-Index: `BlockType::AksharaIndexV1` |
-| `#[collaborative_text]` | Sentences: `BlockType::AksharaDataV1`, Sub-Index: `BlockType::AksharaIndexV1` |
+| `#[chunked]` / `#[chunked(bytes)]` | Chunks: `BlockType::AksharaDataV1`, Sub-Index: `BlockType::AksharaIndexV1` |
+| `#[chunked(sentences)]` | Sentences: `BlockType::AksharaDataV1`, Sub-Index: `BlockType::AksharaIndexV1` |
 
 ### 4.3 Path Conflict Resolution & Layout
 
@@ -397,7 +405,7 @@ impl Graph {
 | Concept | Defined here | Used in |
 |---|---|---|
 | `AksharaDocument` trait + derive | §1 | [Client & Graph](./client-and-graph.md) |
-| `#[block]`, `#[collection]`, `#[chunked]`, `#[collaborative_text]` | §2 | [Sync](./sync.md) |
+| `#[block]`, `#[collection]`, `#[chunked(...)]` | §2 | [Sync](./sync.md) |
 | `LazyField<T>` | §3 | [Sync](./sync.md), [Audit](./audit.md) |
 | Schema metadata in index | §5 | [Sync](./sync.md) |
 | Path validation | §6 | [Client & Graph](./client-and-graph.md), [Errors](./errors.md) |

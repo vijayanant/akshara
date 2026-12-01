@@ -7,7 +7,7 @@ use rand::RngCore;
 struct LegalCase {
     pub title: String,
 
-    #[collaborative_text]
+    #[chunked(sentences)]
     pub details: String,
 
     #[chunked]

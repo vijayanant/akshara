@@ -77,6 +77,7 @@ async fn test_manual_document_defaults() {
 // 3. Test derived AksharaDocument with LazyField
 #[derive(AksharaDocument, Serialize, Deserialize, Clone, Debug, PartialEq)]
 struct LazyDoc {
+    #[block]
     pub title: String,
     #[lazy]
     pub details: LazyField<String>,
@@ -178,4 +179,94 @@ async fn test_derived_document_with_lazy_field() {
         recovered_doc.details.address(),
         Some(&Address::from(details_block.id()))
     );
+}
+
+#[derive(AksharaDocument, Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct UnifiedCaseDoc {
+    pub patient_id: String,
+    pub age: u32,
+    #[chunked(sentences)]
+    pub summary: String,
+    #[lazy]
+    #[chunked(bytes)]
+    pub scan: LazyField<Vec<u8>>,
+}
+
+#[tokio::test]
+async fn test_grouped_inline_chunked_strategies_and_lazy_compose() {
+    use akshara::layout::ChunkedLayout;
+    use akshara::{Client, ClientConfig};
+
+    let schema = UnifiedCaseDoc::schema();
+    assert_eq!(
+        schema
+            .fields
+            .iter()
+            .find(|f| f.path == "patient_id")
+            .unwrap()
+            .mode,
+        BlockMode::Inline
+    );
+    assert_eq!(
+        schema.fields.iter().find(|f| f.path == "age").unwrap().mode,
+        BlockMode::Inline
+    );
+    assert_eq!(
+        schema
+            .fields
+            .iter()
+            .find(|f| f.path == "summary")
+            .unwrap()
+            .mode,
+        BlockMode::CollaborativeText
+    );
+    let scan_desc = schema.fields.iter().find(|f| f.path == "scan").unwrap();
+    assert_eq!(scan_desc.mode, BlockMode::Chunked);
+    assert!(scan_desc.is_lazy);
+
+    // Verify `to_bytes` excludes `summary` and `scan` (no double encryption)
+    let doc = UnifiedCaseDoc {
+        patient_id: "P-42".to_string(),
+        age: 37,
+        summary: "First sentence. Second sentence.".to_string(),
+        scan: LazyField::with_value("scan".to_string(), vec![0xAB; 2048]),
+    };
+    let inline_bytes = doc.to_bytes().unwrap();
+    assert!(
+        inline_bytes.len() < 100,
+        "Inline .akshara.document must not include 2KB scan payload (len={})",
+        inline_bytes.len()
+    );
+
+    // End-to-end insert_document -> flush -> get_document -> LazyField::load
+    let client = Client::init(
+        ClientConfig::new()
+            .with_ephemeral_vault()
+            .with_in_memory_storage(),
+    )
+    .await
+    .unwrap();
+    let graph = client.create_graph().await.unwrap();
+    graph.insert_document("/cases/42", &doc).await.unwrap();
+    graph.flush().await.unwrap();
+
+    let loaded: UnifiedCaseDoc = graph.get_document("/cases/42").await.unwrap();
+    assert_eq!(loaded.patient_id, "P-42");
+    assert_eq!(loaded.age, 37);
+    assert_eq!(loaded.summary, "First sentence. Second sentence.");
+    assert!(
+        loaded.scan.value().is_none(),
+        "Lazy scan must not be eagerly loaded"
+    );
+    assert!(
+        loaded.scan.address().is_some(),
+        "Lazy scan address must be resolved"
+    );
+
+    let scan_bytes = loaded
+        .scan
+        .load::<ChunkedLayout, _>(&graph.id(), graph.key(), graph.store().as_ref())
+        .await
+        .unwrap();
+    assert_eq!(scan_bytes, vec![0xAB; 2048]);
 }

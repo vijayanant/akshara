@@ -19,7 +19,7 @@ async fn test_derive_macro_generates_correct_schema() {
 
     // 2. Verify individual field physical modes
     let name_field = schema.fields.iter().find(|f| f.path == "name").unwrap();
-    assert_eq!(name_field.mode, BlockMode::Block);
+    assert_eq!(name_field.mode, BlockMode::Inline);
     assert!(!name_field.is_lazy);
 
     let history_field = schema

@@ -7,15 +7,17 @@ use serde::{Deserialize, Serialize};
 /// How a field in an Akshara document maps to physical storage units (Blocks).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BlockMode {
-    /// The field is stored as a single standalone block. Default for most fields.
+    /// Un-annotated field grouped into the shared `.akshara.document` block.
+    Inline,
+    /// The field is stored as its own standalone block (`#[block]`).
     Block,
     /// Each item in the collection (Vec) is stored as its own independent block.
     /// Uses fractional indexing to maintain order.
     Collection,
     /// The data is split into multiple chunks (sub-blocks) organized in a Merkle tree.
-    /// Recommended for large binary payloads (> 1MB).
+    /// Recommended for large binary or unstructured payloads (> 1MB).
     Chunked,
-    /// Sentence-level collaborative text block splitting.
+    /// Sentence-level text block splitting (`#[chunked(sentences)]`).
     CollaborativeText,
 }
 
